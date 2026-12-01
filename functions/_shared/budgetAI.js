@@ -14,6 +14,7 @@
  */
 import Anthropic from '@anthropic-ai/sdk';
 import { db } from './budgetBank.js';
+import { nieuweTeller, schrijfGebruik, tel } from './kordaGebruik.js';
 
 const q = encodeURIComponent;
 const MODEL = 'claude-opus-5-5';
@@ -151,6 +152,7 @@ export async function maakVoorstellen(env, householdId) {
     if (e instanceof Anthropic.APIError) return { overgeslagen: `Claude: ${e.status} ${e.message}`.slice(0, 200) };
     throw e;
   }
+  await schrijfGebruik(env, { householdId, soort: 'indelen' }, tel(nieuweTeller(), antwoord));
   if (antwoord.stop_reason === 'refusal') return { overgeslagen: 'Claude weigerde deze aanvraag' };
   if (antwoord.stop_reason === 'max_tokens') return { overgeslagen: 'antwoord was te lang' };
 

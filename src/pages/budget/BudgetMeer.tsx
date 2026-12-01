@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { Link, useNavigate, useOutletContext } from "react-router-dom";
 import { toast } from "sonner";
-import { Bell, BellRing, CalendarClock, ChevronRight, Copy, Handshake, Home, Landmark, LogOut, Share2, Smartphone, UserPlus, Users } from "lucide-react";
+import { Bell, BellRing, CalendarClock, ChevronRight, Copy, Gauge, Handshake, Home, Landmark, LogOut, Share2, Smartphone, UserPlus, Users } from "lucide-react";
 import { meldingenAan, meldingenOndersteund, pushOndersteund, useInstalleren, zetMeldingen } from "@/features/budget/lib/meldingen";
 import { useAuth } from "@/auth/AuthProvider";
 import type { BudgetOutletContext } from "@/features/budget/components/BudgetLayout";
@@ -53,6 +53,7 @@ export default function BudgetMeer() {
               titel: "Huishoudens beheren",
               sub: `${huishoudens.length === 1 ? "1 huishouden" : `${huishoudens.length} huishoudens`} · aanmaken, verwijderen, verlaten`,
             },
+            { to: "/budget/ai-gebruik", icon: Gauge, titel: "Korda AI-gebruik", sub: "Tokens en kosten, per dag en per soort" },
           ].map((l) => (
             <Link key={l.to} to={l.to} className="flex min-h-[3.75rem] items-center gap-3 px-4 transition-colors hover:bg-kb-sunk/60">
               <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-kb-accent-soft text-kb-accent-ink">

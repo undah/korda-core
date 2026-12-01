@@ -5,6 +5,7 @@ import { supabase } from "@/lib/supabaseClient";
 import { useAuth } from "@/auth/AuthProvider";
 import { maakUitnodigingscode, maandGrenzen, verschuifMaand } from "../lib/budget";
 import { bankFetch, streamFetch, type SyncUitkomst } from "../lib/bankApi";
+import { vanafVorigeMaand, type AIGebruikDag, type AIGebruikRij } from "../lib/aiGebruik";
 import type {
   BudgetAccount,
   BudgetGoal,
@@ -865,20 +866,65 @@ export function useVerversInzichten() {
   return useSchrijf((householdId: string) => bankFetch<KordaInzichten & { overgeslagen?: string }>("/api/budget/ai/inzichten", { householdId }));
 }
 
+/**
+ * What Korda AI cost this household: per day and kind since the start of last
+ * month, and the latest jobs. `ontbreekt` until budget_ai_gebruik.sql has run.
+ */
+export function useAIGebruik(householdId: string | undefined) {
+  return useQuery({
+    queryKey: ["budget_ai_gebruik", householdId],
+    enabled: !!householdId,
+    queryFn: async (): Promise<{ ontbreekt: boolean; dagen: AIGebruikDag[]; recent: AIGebruikRij[] }> => {
+      const [dagen, recent] = await Promise.all([
+        supabase
+          .from("budget_ai_gebruik_per_dag")
+          .select("dag, soort, keer, aanroepen, input_tokens, cache_write_tokens, cache_read_tokens, output_tokens, kosten_usd")
+          .eq("household_id", householdId!)
+          .gte("dag", vanafVorigeMaand())
+          .order("dag"),
+        supabase
+          .from("budget_ai_gebruik")
+          .select("id, at, soort, model, aanroepen, input_tokens, cache_write_tokens, cache_read_tokens, output_tokens, kosten_usd, user_id")
+          .eq("household_id", householdId!)
+          .order("at", { ascending: false })
+          .limit(25),
+      ]);
+      if (dagen.error || recent.error) return { ontbreekt: true, dagen: [], recent: [] };
+      return {
+        ontbreekt: false,
+        dagen: (dagen.data ?? []) as AIGebruikDag[],
+        recent: ((recent.data ?? []) as AIGebruikRij[]).map((r) => ({ ...r, kosten_usd: Number(r.kosten_usd) })),
+      };
+    },
+  });
+}
+
 export type KordaBericht = { rol: "jij" | "ai"; tekst: string };
 
 /**
+ * One earlier message as Korda AI hears it back. A proposal comes along with
+ * what became of it, so a follow-up ("doe hetzelfde voor Jumbo", "is dat
+ * gelukt?") knows what was proposed and whether it was carried out.
+ */
+export type KordaGeschiedenis = KordaBericht & {
+  voorstel?: { acties: string[]; notities: string[]; status: "open" | "bezig" | "gedaan" | "geannuleerd"; uitkomst: string[] };
+};
+
+/**
  * One question to Korda AI, streamed: `opTekst` gets each piece of the answer
- * as it's written. Nothing is stored; the conversation lives on screen.
+ * as it's written, `opBezig` what it's doing while it looks something up.
+ * Nothing is stored; the conversation lives on screen.
  */
 export async function vraagKordaAI(
-  p: { householdId: string; vraag: string; geschiedenis: Array<{ rol: "jij" | "ai"; tekst: string }> },
+  p: { householdId: string; vraag: string; geschiedenis: KordaGeschiedenis[] },
   opTekst: (stukje: string) => void,
   opVoorstel: (v: KordaVoorstel) => void = () => {},
+  opBezig: (wat: string) => void = () => {},
 ): Promise<void> {
   let fout: string | null = null;
   await streamFetch("/api/budget/ai/vraag", p, (r) => {
     if (typeof r.t === "string") opTekst(r.t);
+    if (typeof r.bezig === "string") opBezig(r.bezig);
     if (r.voorstel && typeof r.voorstel === "object") opVoorstel(r.voorstel as KordaVoorstel);
     if (typeof r.fout === "string") fout = r.fout;
   });

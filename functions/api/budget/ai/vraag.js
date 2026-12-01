@@ -1,12 +1,13 @@
 /**
  * POST /api/budget/ai/vraag  { householdId, vraag, geschiedenis? }
  *   ->  a stream of newline-delimited JSON: {"t": "..."} per piece of text,
- *       then {"klaar": true} or {"fout": "..."}
+ *       {"bezig": "..."} while it looks something up, {"voorstel": {...}}
+ *       when it proposes changes, then {"klaar": true} or {"fout": "..."}
  *
  * Ask Korda AI something about your money. Streamed, so the answer appears
  * word by word instead of after the whole thing is written. The facts include
  * your own pots and accounts besides the shared ones; the answer goes to you
- * only, and nothing is stored.
+ * only. Nothing is stored but what the question cost (budget_ai_gebruik).
  */
 import { Fout, foutAntwoord, leesBody, vereisLid } from '../../../_shared/budgetBank.js';
 import { beantwoordStream } from '../../../_shared/kordaAI.js';

@@ -12,6 +12,7 @@ import {
   useVerversInzichten,
   useVoerKordaVoorstelUit,
   vraagKordaAI,
+  type KordaGeschiedenis,
   type KordaVoorstel,
 } from "@/features/budget/hooks/useBudgetData";
 import type { KordaInzicht } from "@/features/budget/types";
@@ -26,6 +27,7 @@ const VOORBEELDEN = [
   "Waar gaat ons geld deze maand naartoe?",
   "Kunnen we deze maand nog uit eten?",
   "Hoe doen we het vergeleken met vorige maand?",
+  "Hoeveel gaven we dit jaar uit aan uit eten?",
   "Welke abonnementen hebben we?",
   "Maak een potje voor pizza en zet Domino's erin",
   "Maak een spaardoel voor vakantie van € 1.500",
@@ -83,11 +85,18 @@ let teller = 0;
 const nieuwId = () => `b${Date.now()}-${teller++}`;
 
 /** What Korda AI hears back about its proposal, so the next answer knows. */
-function geschiedenisVan(b: Bericht) {
+function geschiedenisVan(b: Bericht): KordaGeschiedenis {
   if (b.rol !== "ai" || !b.voorstel?.acties.length) return { rol: b.rol, tekst: b.tekst };
-  const wat = b.voorstel.acties.map((a) => a.omschrijving).join("; ");
-  const hoe = b.status === "gedaan" ? "uitgevoerd" : b.status === "geannuleerd" ? "niet gedaan, geannuleerd" : "nog niet bevestigd";
-  return { rol: b.rol, tekst: `${b.tekst}\n[Voorstel: ${wat}. Status: ${hoe}.]` };
+  return {
+    rol: b.rol,
+    tekst: b.tekst,
+    voorstel: {
+      acties: b.voorstel.acties.map((a) => a.omschrijving),
+      notities: b.voorstel.notities,
+      status: b.status ?? "open",
+      uitkomst: b.uitkomst ?? [],
+    },
+  };
 }
 
 /** The card for a proposal: what will happen, and the person decides. */
@@ -171,6 +180,8 @@ export default function BudgetKordaAI() {
   const { data: potjes = [] } = usePotjes(hhId);
   const ververs = useVerversInzichten();
   const [denkt, setDenkt] = useState(false);
+  // What Korda AI is looking up right now, shown next to the thinking dots.
+  const [bezigMet, setBezigMet] = useState<string | null>(null);
   const [gesprek, setGesprek] = useState<Bericht[]>([]);
   const voerUit = useVoerKordaVoorstelUit();
   const [invoer, setInvoer] = useState("");
@@ -219,7 +230,7 @@ export default function BudgetKordaAI() {
     const zichtbaarTot = window.innerHeight - navHoogte - 12;
     const onder = formulier.current.getBoundingClientRect().bottom;
     if (onder > zichtbaarTot) window.scrollBy({ top: onder - zichtbaarTot, behavior: "auto" });
-  }, [gesprek, denkt]);
+  }, [gesprek, denkt, bezigMet]);
 
   /** Update Korda AI's message `id`, adding it at the first piece of text. */
   const werkBij = (id: string, wijzig: (b: Bericht) => Bericht) =>
@@ -241,13 +252,18 @@ export default function BudgetKordaAI() {
     try {
       await vraagKordaAI(
         { householdId: hhId, vraag: v, geschiedenis: eerder.map(geschiedenisVan) },
-        (stukje) => werkBij(antwoordId, (b) => ({ ...b, tekst: b.tekst + stukje })),
+        (stukje) => {
+          setBezigMet(null);
+          werkBij(antwoordId, (b) => ({ ...b, tekst: b.tekst + stukje }));
+        },
         (voorstel) => werkBij(antwoordId, (b) => ({ ...b, voorstel, status: voorstel.acties.length ? "open" : undefined })),
+        setBezigMet,
       );
     } catch (e) {
       werkBij(antwoordId, (b) => ({ ...b, tekst: `${b.tekst ? `${b.tekst}\n\n` : ""}Dat lukte even niet: ${foutTekst(e)}` }));
     } finally {
       setDenkt(false);
+      setBezigMet(null);
     }
   };
 
@@ -400,11 +416,14 @@ export default function BudgetKordaAI() {
                     </div>
                   ),
                 )}
-                {/* Thinking dots until the first word arrives. */}
-                {denkt && gesprek[gesprek.length - 1]?.rol === "jij" && (
+                {/* Thinking dots until the first word arrives, and while it looks something up. */}
+                {denkt && (gesprek[gesprek.length - 1]?.rol === "jij" || bezigMet) && (
                   <div className="flex items-end gap-2">
                     <KordaAIFiguur grootte={28} zweeft={false} />
-                    <p className="flex items-center gap-1 rounded-2xl rounded-bl-md bg-kb-sunk px-3.5 py-3" aria-label="Korda AI denkt na">
+                    <p
+                      className="flex items-center gap-1 rounded-2xl rounded-bl-md bg-kb-sunk px-3.5 py-3"
+                      aria-label={bezigMet ?? "Korda AI denkt na"}
+                    >
                       {[0, 1, 2].map((d) => (
                         <span
                           key={d}
@@ -412,6 +431,7 @@ export default function BudgetKordaAI() {
                           style={{ animationDelay: `${d * 0.15}s` }}
                         />
                       ))}
+                      {bezigMet && <span className="ml-1.5 text-xs text-kb-ink2">{bezigMet}</span>}
                     </p>
                   </div>
                 )}
