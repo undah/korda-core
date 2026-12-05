@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { NavLink } from "react-router-dom";
 import {
   ArrowLeftRight,
+  ChartLine,
   HandCoins,
   Handshake,
   Home,
@@ -105,6 +106,7 @@ export function BudgetPCShell({
     {
       titel: "Inzicht",
       items: [
+        { to: "/budget/analyse", label: "Analyse", icon: ChartLine },
         { to: "/budget/ai", label: "Korda AI", icon: Sparkles, stip: aiNieuw },
         { to: "/budget/rekeningen", label: "Rekeningen", icon: Landmark },
       ],

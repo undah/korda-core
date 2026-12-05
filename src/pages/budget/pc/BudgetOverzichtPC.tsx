@@ -1,11 +1,12 @@
 // src/pages/budget/pc/BudgetOverzichtPC.tsx — the month on a PC: not "can I spend this?" at a
 // glance (that's the phone), but how the month is going, where every pot is heading, and why.
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState } from "react";
 import { Link, useNavigate, useOutletContext } from "react-router-dom";
 import {
   AlertOctagon,
   AlertTriangle,
   CheckCircle2,
+  ChevronLeft,
   ChevronRight,
   Inbox,
   Landmark,
@@ -26,32 +27,52 @@ import {
   VerrekenKaart,
 } from "@/features/budget/components/OverzichtKaarten";
 import { Meter } from "@/features/budget/components/PotMeter";
+import { MaandStaven, StavenLegenda } from "@/features/budget/components/pc/MaandStaven";
+import { Tegel, Trend } from "@/features/budget/components/pc/Tegel";
 import { VerloopGrafiek, VerloopLegenda } from "@/features/budget/components/pc/VerloopGrafiek";
-import { Kaart, Knop, MaandKiezer } from "@/features/budget/components/ui";
+import { IcoonKnop, Kaart, Knop, MaandKiezer } from "@/features/budget/components/ui";
+import { useAnalyseRegels, useAnalyseTransacties } from "@/features/budget/hooks/useAnalyse";
 import { useUitgavenHistorie, useUitgavenRegels, type Huishouden } from "@/features/budget/hooks/useBudget";
 import { useDoelen, useInzichten, useSchuldOverzicht, useTransacties } from "@/features/budget/hooks/useBudgetData";
 import { useOverzicht, type AandachtRegel } from "@/features/budget/hooks/useOverzicht";
 import {
+  gemiddeldeMaand,
   gemiddeldPerDag,
   gemiddeldePerPot,
   grootsteTegenpartijen,
   maandenMetUitgaven,
   nietIngedeeld,
   opgeteldPerDag,
+  periodeErvoor,
+  periodeNaam,
+  procent,
+  periodeVan,
+  potPerMaand,
   prognosePerPot,
+  prognoseVoorPeriode,
+  somPerPot,
   verschil,
+  type Periode,
 } from "@/features/budget/lib/analyse";
-import { dagenInMaand, huidigeMaand, korteDatum, korteMaand, maandNaam, verschuifMaand } from "@/features/budget/lib/budget";
+import {
+  dagenInMaand,
+  huidigeMaand,
+  isZelfdeMaand,
+  korteDatum,
+  korteMaand,
+  maandNaam,
+  maandVoortgang,
+  verschuifMaand,
+} from "@/features/budget/lib/budget";
 import { bufferMaanden, inkomenPerMaand, inkomenVan } from "@/features/budget/lib/inzicht";
 import { totalen } from "@/features/budget/lib/schulden";
 import type { BudgetMonth, BudgetPot, BudgetRecurring, KordaInzicht, TxMetDelen } from "@/features/budget/types";
-
-const procent = (f: number) => `${f > 0 ? "+" : f < 0 ? "−" : ""}${Math.abs(Math.round(f * 100))}%`;
 
 export default function BudgetOverzichtPC() {
   const { huishouden } = useOutletContext<BudgetOutletContext>();
   const navigate = useNavigate();
   const [maand, setMaand] = useState(huidigeMaand);
+  const [periode, setPeriode] = useState<Periode>("maand");
   const o = useOverzicht(huishouden, maand);
   const { hhId, potjes, ditIsNu, uitgaven, totaal } = o;
 
@@ -97,20 +118,37 @@ export default function BudgetOverzichtPC() {
         ? korteMaand(vergeleken[0])
         : `${korteMaand(vergeleken[vergeleken.length - 1])}–${korteMaand(vergeleken[0])}`;
 
+  // Quarter and year: the same page summed over more months. Month stays as it was.
+  const p = usePeriode(hhId, periode, maand, o.gesorteerd);
+  const perMaand = periode === "maand";
+
   return (
     <div className="mx-auto w-full max-w-[90rem] px-8 pb-14 pt-8">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
           <p className="text-[0.72rem] font-semibold uppercase tracking-[0.08em] text-kb-ink2">Overzicht</p>
-          <h1 className="mt-0.5 text-[1.75rem] font-semibold capitalize leading-tight tracking-tight">{maandNaam(maand)}</h1>
+          <h1 className="mt-0.5 text-[1.75rem] font-semibold capitalize leading-tight tracking-tight">
+            {perMaand ? maandNaam(maand) : periodeNaam(periode, maand)}
+          </h1>
           <p className="mt-1 text-sm text-kb-ink2">
-            {vandaag ? `Dag ${vandaag} van ${dagen}` : "Afgelopen maand"}
-            {vergelijkTekst && ` · vergeleken met het gemiddelde van ${vergelijkTekst}`}
+            {perMaand ? (
+              <>
+                {vandaag ? `Dag ${vandaag} van ${dagen}` : "Afgelopen maand"}
+                {vergelijkTekst && ` · vergeleken met het gemiddelde van ${vergelijkTekst}`}
+              </>
+            ) : (
+              p.onderkop
+            )}
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <PeriodeTabs periode={periode} onChange={setPeriode} />
           <div className="rounded-xl border border-kb-line bg-kb-surface">
-            <MaandKiezer maand={maand} onChange={setMaand} />
+            {perMaand ? (
+              <MaandKiezer maand={maand} onChange={setMaand} />
+            ) : (
+              <PeriodeKiezer soort={periode} anker={maand} onChange={setMaand} />
+            )}
           </div>
           <Link
             to="/budget/ai"
@@ -137,6 +175,9 @@ export default function BudgetOverzichtPC() {
         </Kaart>
       ) : (
         <>
+          {!perMaand ? (
+            <PeriodeKerncijfers p={p} />
+          ) : (
           <Kerncijfers
             ruimte={o.ruimte}
             totaal={totaal}
@@ -149,9 +190,14 @@ export default function BudgetOverzichtPC() {
             netto={netto}
             verwachtNetto={ditIsNu ? verwachtNetto : null}
           />
+          )}
 
           <div className="mt-5 grid gap-5 min-[1400px]:grid-cols-[minmax(0,1fr)_20rem] min-[1400px]:items-start">
             <div className="min-w-0 space-y-5">
+              {!perMaand ? (
+                <PeriodeHoofd p={p} maand={maand} />
+              ) : (
+              <>
               <Kaart className="p-5">
                 <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
                   <h2 className="text-[0.95rem] font-semibold">Uitgaven deze maand, opgeteld</h2>
@@ -180,8 +226,11 @@ export default function BudgetOverzichtPC() {
                 lopend={ditIsNu}
               />
 
+              </>
+              )}
+
               <div className="grid gap-5 lg:grid-cols-2">
-                <TegenpartijenKaart transacties={o.maandTx} />
+                <TegenpartijenKaart transacties={perMaand ? o.maandTx : p.tx} periode={periode} />
                 <DoelenSchuldenKaart huishouden={huishouden} potjes={potjes} lasten={o.lasten} />
               </div>
             </div>
@@ -193,7 +242,7 @@ export default function BudgetOverzichtPC() {
               <LetOpKaart aandacht={o.aandacht} maand={maand} inTeDelen={ditIsNu ? inTeDelen : []} />
               <KomtEraanKaart aankomend={o.aankomend} />
               <InzichtenKaart householdId={hhId} />
-              <VerdelingKaart householdId={hhId} maand={maand} potjes={potjes} uitgaven={uitgaven} />
+              {perMaand && <VerdelingKaart householdId={hhId} maand={maand} potjes={potjes} uitgaven={uitgaven} />}
               {!o.heeftBank && (
                 <Link
                   to="/budget/rekeningen"
@@ -217,19 +266,268 @@ export default function BudgetOverzichtPC() {
   );
 }
 
-// ─── kerncijfers ─────────────────────────────────────────────────────────────
+// ─── kwartaal en jaar ────────────────────────────────────────────────────────
 
-function Tegel({ label, waarde, onder, donker = false }: { label: string; waarde: string; onder: ReactNode; donker?: boolean }) {
+const sleutelVan = (m: BudgetMonth) => m.year * 100 + m.month;
+const mnd = (m: BudgetMonth) => `${korteMaand(m)} ${m.year}`;
+const somVan = (r: Record<string, number>, potjes: BudgetPot[]) => potjes.reduce((t, p) => t + (r[p.id] ?? 0), 0);
+
+/**
+ * A quarter or year as the overview shows it: the pots summed over its months,
+ * month by month for the chart, where it's heading while it runs, and the
+ * period before to compare with. Does nothing (no queries) in month view.
+ */
+function usePeriode(hhId: string, soort: Periode, anker: BudgetMonth, potjes: BudgetPot[]) {
+  const aan = soort !== "maand";
+  const { alle, maanden, lopend } = useMemo(() => periodeVan(soort, anker), [soort, anker]);
+  const vorige = useMemo(() => periodeErvoor(alle), [alle]);
+  const n = maanden.length;
+  const lengte = alle.length;
+  const eind = maanden[n - 1] ?? anker;
+  // The period so far and the whole one before it (which also holds the three
+  // months a running month's forecast leans on).
+  const { data: regels = [] } = useAnalyseRegels(hhId, eind, aan ? lengte + n : 0);
+  const { data: tx = [] } = useAnalyseTransacties(hhId, eind, aan ? n : 0);
+
+  return useMemo(() => {
+    const huidig = huidigeMaand();
+    const reeksen = potPerMaand(regels, alle);
+    const vorigeReeksen = potPerMaand(regels, vorige);
+    const iNu = alle.findIndex((m) => isZelfdeMaand(m, huidig));
+    const uitgaven = somPerPot(reeksen);
+    const vorigSom = somPerPot(vorigeReeksen);
+    let prognose = uitgaven;
+    let prognoseMaand = 0;
+    if (lopend && iNu >= 0) {
+      const gedaan = Object.fromEntries(
+        Object.entries(reeksen).map(([k, v]) => [k, v.reduce((t, x, i) => t + (i < n && i !== iNu ? x : 0), 0)]),
+      );
+      const dezeMaand = Object.fromEntries(Object.entries(reeksen).map(([k, v]) => [k, v[iNu]]));
+      const eerder = [1, 2, 3].map((i) => verschuifMaand(huidig, -i));
+      const pm = prognosePerPot(potjes, dezeMaand, regels, huidig, eerder);
+      prognoseMaand = somVan(pm, potjes);
+      const normaal = gemiddeldeMaand(potPerMaand(regels, eerder), [0, 1, 2]);
+      prognose = prognoseVoorPeriode(potjes, gedaan, pm, normaal, lengte - n);
+    }
+    const perMaandUit = alle.map((_, i) => potjes.reduce((t, p) => t + (reeksen[p.id]?.[i] ?? 0), 0));
+    const vorigPerMaand = vorige.map((_, i) => potjes.reduce((t, p) => t + (vorigeReeksen[p.id]?.[i] ?? 0), 0));
+    const limietPerMaand = potjes.reduce((t, p) => t + p.monthly_limit, 0);
+    // Months before the first spending (bank not linked yet) don't count for
+    // the budget, the pace or "per month": they'd make the year look empty.
+    const start = Math.max(0, perMaandUit.slice(0, n).findIndex((v) => v > 0));
+    const telt = lengte - start;
+    const uit = somVan(uitgaven, potjes);
+    const vorigUit = somVan(vorigSom, potjes);
+    const inkomen = inkomenVan(tx);
+    const vorigNaam = soort === "kwartaal" ? "vorig kwartaal" : "vorig jaar";
+    return {
+      soort,
+      alle,
+      maanden,
+      lopend,
+      lengte,
+      n,
+      tx,
+      potjes,
+      uitgaven,
+      prognose,
+      vorigSom,
+      vorigHeeft: vorigUit > 0,
+      vorigNaam,
+      historie: maanden.map((m, i) => ({
+        maand: m,
+        perPot: Object.fromEntries(Object.entries(reeksen).map(([k, v]) => [k, v[i]])),
+      })),
+      perMaandUit,
+      verwacht: alle.map((_, i) => (i === iNu ? Math.max(0, prognoseMaand - perMaandUit[i]) : 0)),
+      vorigPerMaand,
+      limietPerMaand,
+      start,
+      telt,
+      maandenMetData: Math.max(1, n - start),
+      budget: limietPerMaand * telt,
+      uit,
+      prog: somVan(prognose, potjes),
+      vorigUit,
+      inkomen,
+      tempo: lopend ? (n - 1 - start + maandVoortgang(huidig)) / telt : undefined,
+      onderkop:
+        `${mnd(alle[0])} – ${mnd(alle[lengte - 1])}` +
+        (lopend ? ` · maand ${n} van ${lengte}` : "") +
+        (start > 0 ? ` · gegevens vanaf ${korteMaand(alle[start])}` : "") +
+        (vorigUit > 0 ? ` · vergeleken met ${vorigNaam}` : ""),
+    };
+  }, [regels, tx, alle, vorige, maanden, lopend, n, lengte, potjes, soort]);
+}
+
+type PeriodeData = ReturnType<typeof usePeriode>;
+
+function PeriodeTabs({ periode, onChange }: { periode: Periode; onChange: (p: Periode) => void }) {
+  const opties: Array<{ id: Periode; label: string }> = [
+    { id: "maand", label: "Maand" },
+    { id: "kwartaal", label: "Kwartaal" },
+    { id: "jaar", label: "Jaar" },
+  ];
   return (
-    <div
-      className={`rounded-2xl border px-4 py-4 ${donker ? "border-kb-ink bg-kb-ink text-white" : "border-kb-line bg-kb-surface"}`}
-    >
-      <p className={`text-[0.7rem] font-semibold uppercase tracking-[0.08em] ${donker ? "text-white/70" : "text-kb-ink2"}`}>{label}</p>
-      <p className="mt-2 text-[1.65rem] font-semibold leading-none tracking-tight tabular-nums">{waarde}</p>
-      <p className={`mt-2 text-xs ${donker ? "text-white/75" : "text-kb-ink2"}`}>{onder}</p>
+    <div role="group" aria-label="Periode" className="flex overflow-hidden rounded-xl border border-kb-line bg-kb-surface text-sm">
+      {opties.map((o) => (
+        <button
+          key={o.id}
+          type="button"
+          aria-pressed={periode === o.id}
+          onClick={() => onChange(o.id)}
+          className={`min-h-[2.75rem] px-3.5 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kb-accent ${
+            periode === o.id ? "bg-kb-ink text-white" : "text-kb-ink2 hover:bg-kb-sunk hover:text-kb-ink"
+          }`}
+        >
+          {o.label}
+        </button>
+      ))}
     </div>
   );
 }
+
+function PeriodeKiezer({ soort, anker, onChange }: { soort: Periode; anker: BudgetMonth; onChange: (m: BudgetMonth) => void }) {
+  const stap = soort === "kwartaal" ? 3 : 12;
+  const huidig = huidigeMaand();
+  const volgende = verschuifMaand(anker, stap);
+  const kanVerder = periodeVan(soort, volgende).maanden.length > 0;
+  const nu = periodeVan(soort, anker).lopend;
+  const wat = soort === "kwartaal" ? "kwartaal" : "jaar";
+  return (
+    <div className="flex items-center gap-0.5">
+      <IcoonKnop aria-label={`Vorig ${wat}`} onClick={() => onChange(verschuifMaand(anker, -stap))}>
+        <ChevronLeft className="h-5 w-5" />
+      </IcoonKnop>
+      <button
+        type="button"
+        onClick={() => onChange(huidig)}
+        disabled={nu}
+        title={nu ? undefined : `Terug naar dit ${wat}`}
+        className="min-w-[8.5rem] rounded-lg px-2 py-1.5 text-center text-sm font-medium text-kb-ink enabled:hover:bg-kb-sunk"
+      >
+        {periodeNaam(soort, anker)}
+      </button>
+      <IcoonKnop
+        aria-label={`Volgend ${wat}`}
+        disabled={!kanVerder}
+        onClick={() => onChange(sleutelVan(volgende) > sleutelVan(huidig) ? huidig : volgende)}
+      >
+        <ChevronRight className="h-5 w-5" />
+      </IcoonKnop>
+    </div>
+  );
+}
+
+function PeriodeKerncijfers({ p }: { p: PeriodeData }) {
+  const { euroRond } = useBedragen();
+  const wat = p.soort === "kwartaal" ? "kwartaal" : "jaar";
+  const over = p.budget - (p.lopend ? p.prog : p.uit);
+  const netto = p.inkomen - p.uit;
+  const deel = p.budget > 0 ? Math.round((p.uit / p.budget) * 100) : 0;
+  const gemPerMaand = p.lopend ? p.prog / p.telt : p.uit / p.maandenMetData;
+  // Before the bank was linked a month is empty; it says nothing about a normal month.
+  const vorigGem = p.vorigUit / Math.max(1, p.vorigPerMaand.filter((v) => v > 0).length);
+  return (
+    <section aria-label="Kerncijfers" className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-5">
+      <Tegel
+        donker
+        label={p.lopend ? (over < 0 ? "Verwacht tekort" : "Verwacht over") : over < 0 ? "Te veel uitgegeven" : "Over gebleven"}
+        waarde={euroRond(Math.abs(over))}
+        onder={
+          p.lopend
+            ? `verwacht ${euroRond(p.prog)} uitgegeven aan het eind van het ${wat}, budget ${euroRond(p.budget)}`
+            : `van een budget van ${euroRond(p.budget)}`
+        }
+      />
+      <Tegel
+        label="Uitgegeven"
+        waarde={euroRond(p.uit)}
+        onder={
+          <>
+            {deel}% van {euroRond(p.budget)}
+            {p.tempo !== undefined && ` · ${Math.round(p.tempo * 100)}% van het ${wat} om`}
+          </>
+        }
+      />
+      <Tegel
+        label="Per maand"
+        waarde={euroRond(gemPerMaand)}
+        onder={
+          p.vorigHeeft ? (
+            <Trend f={verschil(gemPerMaand, vorigGem)} achter={`vs ${p.vorigNaam}${p.lopend ? ", verwacht" : ""}`} />
+          ) : (
+            `gemiddeld${p.lopend ? ", verwacht" : ""} · nog geen ${p.vorigNaam} om mee te vergelijken`
+          )
+        }
+      />
+      <Tegel
+        label="Inkomen"
+        waarde={euroRond(p.inkomen)}
+        onder={`${p.lopend ? "binnen tot nu · " : ""}${euroRond(p.inkomen / p.maandenMetData)} per maand`}
+      />
+      <Tegel
+        label="Over na uitgaven"
+        waarde={`${netto < 0 ? "−" : ""}${euroRond(Math.abs(netto))}`}
+        onder={p.inkomen > 0 ? `${Math.round((netto / p.inkomen) * 100)}% van het inkomen${p.lopend ? " tot nu" : ""}` : "geen inkomen gemarkeerd"}
+      />
+    </section>
+  );
+}
+
+function PeriodeHoofd({ p, maand }: { p: PeriodeData; maand: BudgetMonth }) {
+  const { euroRond } = useBedragen();
+  const geschaald = useMemo(() => p.potjes.map((x) => ({ ...x, monthly_limit: x.monthly_limit * p.telt })), [p.potjes, p.telt]);
+  const wat = p.soort === "kwartaal" ? "kwartaal" : "jaar";
+  const gemaakt = p.perMaandUit.slice(0, p.n);
+  const boven = gemaakt.filter((v) => p.limietPerMaand > 0 && v > p.limietPerMaand).length;
+  return (
+    <>
+      <Kaart className="p-5">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <h2 className="text-[0.95rem] font-semibold">Uitgaven per maand</h2>
+          <StavenLegenda
+            staven={[{ naam: "Uitgegeven", kleur: "#3d3bd4", verwacht: p.lopend }]}
+            ervoor={p.vorigHeeft ? `Zelfde maand ${p.vorigNaam}` : null}
+            grens="Budget per maand"
+          />
+        </div>
+        <div className="mt-3">
+          <MaandStaven
+            maanden={p.alle}
+            staven={[{ naam: "Uitgegeven", kleur: "#3d3bd4", waarden: p.perMaandUit, verwacht: p.lopend ? p.verwacht : undefined }]}
+            ervoor={p.vorigHeeft ? { naam: p.vorigNaam.replace(/^v/, "V"), waarden: p.vorigPerMaand } : null}
+            grens={{ naam: "budget", waarde: p.limietPerMaand }}
+            label={
+              `Uitgaven per maand in dit ${wat}: ${gemaakt.map((v, i) => `${korteMaand(p.alle[i])} ${euroRond(v)}`).join(", ")}` +
+              `. Budget ${euroRond(p.limietPerMaand)} per maand, ${boven} ${boven === 1 ? "maand" : "maanden"} erboven` +
+              (p.lopend ? `, verwacht ${euroRond(p.prog)} over het hele ${wat}.` : ".")
+            }
+          />
+        </div>
+      </Kaart>
+      <PotjesTabel
+        potjes={geschaald}
+        uitgaven={p.uitgaven}
+        prognose={p.prognose}
+        gemiddeld={p.vorigHeeft ? p.vorigSom : {}}
+        historie={p.historie}
+        maand={maand}
+        tempo={p.tempo}
+        lopend={p.lopend}
+        labels={{
+          normaal: `T.o.v. ${p.vorigNaam}`,
+          normaalUitleg: `Vergeleken met het hele ${p.vorigNaam}`,
+          reeks: "Per maand",
+          reeksNaam: `per maand dit ${wat}`,
+          tijd: wat,
+        }}
+      />
+    </>
+  );
+}
+
+// ─── kerncijfers ─────────────────────────────────────────────────────────────
 
 function Kerncijfers({
   ruimte,
@@ -378,6 +676,13 @@ function PotjesTabel({
   maand,
   tempo,
   lopend,
+  labels = {
+    normaal: "T.o.v. normaal",
+    normaalUitleg: "Vergeleken met een gemiddelde maand van de drie ervoor",
+    reeks: "6 mnd",
+    reeksNaam: "laatste zes maanden",
+    tijd: "maand",
+  },
 }: {
   potjes: BudgetPot[];
   uitgaven: Record<string, number>;
@@ -387,6 +692,8 @@ function PotjesTabel({
   maand: BudgetMonth;
   tempo?: number;
   lopend: boolean;
+  /** Quarter and year compare with the period before and show its months. */
+  labels?: { normaal: string; normaalUitleg: string; reeks: string; reeksNaam: string; tijd: string };
 }) {
   const { euroRond, euro } = useBedragen();
   const navigate = useNavigate();
@@ -422,10 +729,10 @@ function PotjesTabel({
               <th className={`${th} text-right`} title={lopend ? "Waar het potje op uitkomt: wat er al uit ging plus wat er normaal de rest van de maand bij komt" : undefined}>
                 {lopend ? "Verwacht" : "Eindstand"}
               </th>
-              <th className={`${th} text-right`} title="Vergeleken met een gemiddelde maand van de drie ervoor">
-                T.o.v. normaal
+              <th className={`${th} text-right`} title={labels.normaalUitleg}>
+                {labels.normaal}
               </th>
-              <th className={`${th} pr-5 text-right`}>6 mnd</th>
+              <th className={`${th} pr-5 text-right`}>{labels.reeks}</th>
             </tr>
           </thead>
           <tbody>
@@ -486,7 +793,7 @@ function PotjesTabel({
                     <span className="inline-block">
                       <Sparklijn
                         waarden={reeks}
-                        label={`${p.name}, laatste zes maanden: ${historie.map((h, i) => `${korteMaand(h.maand)} ${euroRond(reeks[i])}`).join(", ")}`}
+                        label={`${p.name}, ${labels.reeksNaam}: ${historie.map((h, i) => `${korteMaand(h.maand)} ${euroRond(reeks[i])}`).join(", ")}`}
                       />
                     </span>
                   </td>
@@ -503,7 +810,7 @@ function PotjesTabel({
               </td>
               <td className="px-3 py-3 text-xs font-normal text-kb-ink2">
                 {limiet > 0 && `${Math.round((uit / limiet) * 100)}%`}
-                {tempo !== undefined && ` · maand ${Math.round(tempo * 100)}%`}
+                {tempo !== undefined && ` · ${labels.tijd} ${Math.round(tempo * 100)}%`}
               </td>
               <td className={`${td} ${limiet - uit < 0 ? "text-kb-crit-ink" : ""}`}>
                 {limiet - uit < 0 ? `−${euroRond(uit - limiet)}` : euroRond(limiet - uit)}
@@ -523,7 +830,7 @@ function PotjesTabel({
 
 // ─── onder de tabel ──────────────────────────────────────────────────────────
 
-function TegenpartijenKaart({ transacties }: { transacties: TxMetDelen[] }) {
+function TegenpartijenKaart({ transacties, periode = "maand" }: { transacties: TxMetDelen[]; periode?: Periode }) {
   const { euroRond } = useBedragen();
   const lijst = useMemo(() => grootsteTegenpartijen(transacties, 6), [transacties]);
   const max = lijst[0]?.bedrag ?? 1;
@@ -536,7 +843,9 @@ function TegenpartijenKaart({ transacties }: { transacties: TxMetDelen[] }) {
         </Link>
       </div>
       {lijst.length === 0 ? (
-        <p className="mt-3 text-sm text-kb-ink2">Nog geen uitgaven deze maand.</p>
+        <p className="mt-3 text-sm text-kb-ink2">
+          Nog geen uitgaven {periode === "maand" ? "deze maand" : periode === "kwartaal" ? "dit kwartaal" : "dit jaar"}.
+        </p>
       ) : (
         <ul className="mt-2">
           {lijst.map((t) => (
