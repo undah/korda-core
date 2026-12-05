@@ -1,17 +1,19 @@
-// src/features/budget/components/BudgetLayout.tsx — mobile-first shell for KordaBudget
+// src/features/budget/components/BudgetLayout.tsx — KordaBudget's shell: the phone app with its
+// bottom bar, or on a PC its own frame (pc/BudgetPCShell). Data and set-up are shared.
 import { useCallback, useEffect, useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
-import { ArrowLeftRight, Eye, EyeOff, Home, Loader2, Menu, PiggyBank, Target } from "lucide-react";
+import { ArrowLeftRight, Home, Loader2, Menu, PiggyBank, Target } from "lucide-react";
 import { useAuth } from "@/auth/AuthProvider";
 import { useMijnHuishoudens, type Huishouden } from "../hooks/useBudget";
 import { useBankBijwerken, useClaudeVoorstellen, useInzichten, useRekeningen } from "../hooks/useBudgetData";
 import { KordaAIKnop, gezienSleutel } from "./KordaAI";
 import { useHoudPushBij } from "../lib/meldingen";
 import { useEigenDocument } from "../lib/eigenDocument";
-import { BedragProvider, useBedragen } from "./Bedrag";
+import { useIsPC } from "../lib/scherm";
+import { BedragProvider, OogKnop } from "./Bedrag";
 import { BudgetOnboarding } from "./BudgetOnboarding";
 import { HuishoudenKiezer } from "./HuishoudenKiezer";
-import { IcoonKnop } from "./ui";
+import { BudgetPCShell } from "./pc/BudgetPCShell";
 
 const NAV = [
   { to: "/budget/overzicht", label: "Overzicht", icon: Home },
@@ -89,8 +91,8 @@ function AutoBijwerken({ householdId }: { householdId: string }) {
   return null;
 }
 
-/** Korda AI's floating button; a dot while the newest insights are unseen. */
-function KordaAIIngang({ householdId }: { householdId: string }) {
+/** Whether Korda AI has insights the user hasn't opened yet (the dot on its button). */
+function useKordaAINieuw(householdId: string) {
   const { data: inzichten } = useInzichten(householdId);
   let gezien: string | null = null;
   try {
@@ -98,22 +100,12 @@ function KordaAIIngang({ householdId }: { householdId: string }) {
   } catch {
     // No storage: no dot.
   }
-  const nieuw = !!inzichten && (!gezien || gezien < inzichten.created_at);
-  return <KordaAIKnop nieuw={nieuw} />;
+  return !!inzichten && (!gezien || gezien < inzichten.created_at);
 }
 
-function OogKnop() {
-  const { verborgen, wissel } = useBedragen();
-  return (
-    <IcoonKnop
-      onClick={wissel}
-      aria-pressed={verborgen}
-      aria-label={verborgen ? "Bedragen tonen" : "Bedragen verbergen"}
-      title={verborgen ? "Bedragen tonen" : "Bedragen verbergen"}
-    >
-      {verborgen ? <EyeOff className="h-[1.15rem] w-[1.15rem]" /> : <Eye className="h-[1.15rem] w-[1.15rem]" />}
-    </IcoonKnop>
-  );
+/** Korda AI's floating button on the phone; on a PC it sits in the side menu. */
+function KordaAIIngang({ householdId }: { householdId: string }) {
+  return <KordaAIKnop nieuw={useKordaAINieuw(householdId)} />;
 }
 
 /**
@@ -121,10 +113,11 @@ function OogKnop() {
  * KordaBudget's pages once the app is idle, so switching tabs never waits on a
  * download and never shows the blank loading frame.
  */
-function useLaadPaginasVooruit() {
+function useLaadPaginasVooruit(pc: boolean) {
   useEffect(() => {
     const laad = () =>
       void Promise.all([
+      ...(pc ? [import("../../../pages/budget/pc/BudgetOverzichtPC")] : []),
       import("../../../pages/budget/BudgetBankTerug"),
       import("../../../pages/budget/BudgetDoelen"),
       import("../../../pages/budget/BudgetHuishoudens"),
@@ -147,12 +140,13 @@ function useLaadPaginasVooruit() {
     const w = window as Window & { requestIdleCallback?: (cb: () => void) => number };
     if (w.requestIdleCallback) w.requestIdleCallback(laad);
     else window.setTimeout(laad, 800);
-  }, []);
+  }, [pc]);
 }
 
 export default function BudgetLayout() {
   useEigenDocument();
-  useLaadPaginasVooruit();
+  const pc = useIsPC();
+  useLaadPaginasVooruit(pc);
   const { data: huishoudens, isLoading, error } = useMijnHuishoudens();
   const { actief, kies } = useActiefHuishouden(huishoudens);
 
@@ -212,62 +206,38 @@ export default function BudgetLayout() {
   }
 
   const context: BudgetOutletContext = { huishouden: actief, huishoudens, kies };
+  // Remount per household so no page shows the previous one's data.
+  const pagina = <Outlet key={actief.household.id} context={context} />;
+
+  if (pc) {
+    return (
+      <BedragProvider>
+        <AutoBijwerken householdId={actief.household.id} />
+        <PCShell huishoudens={huishoudens} actief={actief} kies={kies}>
+          {pagina}
+        </PCShell>
+      </BedragProvider>
+    );
+  }
 
   return (
     <BedragProvider>
       <AutoBijwerken householdId={actief.household.id} />
       <KordaAIIngang householdId={actief.household.id} />
-      <div className="kb-root min-h-screen bg-kb-bg text-kb-ink antialiased md:flex">
-        {/* Desktop: left rail with the household switcher on top. */}
-        <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-kb-line bg-kb-surface px-3 py-5 md:flex">
-          <p className="px-3 text-sm font-semibold tracking-tight">
-            Korda<span className="text-kb-accent">Budget</span>
-          </p>
-          <div className="mt-5">
-            <HuishoudenKiezer huishoudens={huishoudens} actief={actief} onKies={kies} />
-          </div>
-          <nav className="mt-4 flex flex-col gap-0.5" aria-label="Hoofdmenu">
-            {NAV.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                className={({ isActive }) =>
-                  `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors ${
-                    isActive
-                      ? "bg-kb-accent-soft font-medium text-kb-accent-ink"
-                      : "text-kb-ink2 hover:bg-kb-sunk hover:text-kb-ink"
-                  }`
-                }
-              >
-                <item.icon className="h-[1.1rem] w-[1.1rem]" strokeWidth={1.75} />
-                {item.label}
-              </NavLink>
-            ))}
-          </nav>
-          <div className="mt-auto flex items-center justify-between px-1">
-            <span className="px-2 text-xs text-kb-ink3">Bedragen</span>
-            <OogKnop />
-          </div>
-        </aside>
+      <div className="kb-root min-h-screen bg-kb-bg text-kb-ink antialiased">
+        {/* Household + privacy toggle, always in reach. */}
+        <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-kb-line/70 bg-kb-bg/90 px-4 pb-2 pt-[calc(0.5rem+env(safe-area-inset-top))] backdrop-blur">
+          <HuishoudenKiezer huishoudens={huishoudens} actief={actief} onKies={kies} compact />
+          <OogKnop />
+        </header>
 
-        <div className="min-w-0 flex-1">
-          {/* Mobile: household + privacy toggle, always in reach. */}
-          <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-kb-line/70 bg-kb-bg/90 px-4 pb-2 pt-[calc(0.5rem+env(safe-area-inset-top))] backdrop-blur md:hidden">
-            <HuishoudenKiezer huishoudens={huishoudens} actief={actief} onKies={kies} compact />
-            <OogKnop />
-          </header>
-
-          <main className="pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-12">
-            {/* Remount per household so no page shows the previous one's data. */}
-            <Outlet key={actief.household.id} context={context} />
-          </main>
-        </div>
+        <main className="pb-[calc(5.5rem+env(safe-area-inset-bottom))]">{pagina}</main>
 
         <nav
           aria-label="Hoofdmenu"
-          className="fixed inset-x-0 bottom-0 z-40 border-t border-kb-line bg-kb-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
+          className="fixed inset-x-0 bottom-0 z-40 border-t border-kb-line bg-kb-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur"
         >
-          <ul className="grid grid-cols-5">
+          <ul className="mx-auto grid max-w-xl grid-cols-5">
             {NAV.map((item) => (
               <li key={item.to}>
                 <NavLink
@@ -298,4 +268,8 @@ export default function BudgetLayout() {
       </div>
     </BedragProvider>
   );
+}
+
+function PCShell(props: Omit<Parameters<typeof BudgetPCShell>[0], "aiNieuw">) {
+  return <BudgetPCShell {...props} aiNieuw={useKordaAINieuw(props.actief.household.id)} />;
 }

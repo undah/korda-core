@@ -77,10 +77,10 @@ export function KordaAIKnop({ nieuw }: { nieuw: boolean }) {
       to="/budget/ai"
       aria-label={nieuw ? "Korda AI openen, er zijn nieuwe inzichten" : "Korda AI openen"}
       title="Korda AI"
-      className={`fixed right-3 z-30 rounded-full p-1 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kb-accent active:scale-95 md:right-6 ${
+      className={`fixed right-3 z-30 rounded-full p-1 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kb-accent active:scale-95 ${
         boven
-          ? "bottom-[calc(9.25rem+env(safe-area-inset-bottom))] md:bottom-28"
-          : "bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:bottom-6"
+          ? "bottom-[calc(9.25rem+env(safe-area-inset-bottom))]"
+          : "bottom-[calc(4.75rem+env(safe-area-inset-bottom))]"
       }`}
     >
       <KordaAIFiguur grootte={54} />

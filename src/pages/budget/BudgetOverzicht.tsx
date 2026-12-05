@@ -1,13 +1,12 @@
-// src/pages/budget/BudgetOverzicht.tsx — this month at a glance
-import { useEffect, useMemo, useState } from "react";
+// src/pages/budget/BudgetOverzicht.tsx — this month at a glance (phone; the PC has its own)
+import { useState } from "react";
 import { Link, useNavigate, useOutletContext } from "react-router-dom";
 import { AlertOctagon, AlertTriangle, ChevronRight, Landmark, PiggyBank, TrendingUp, UserPlus } from "lucide-react";
 import { useBedragen } from "@/features/budget/components/Bedrag";
 import type { BudgetOutletContext } from "@/features/budget/components/BudgetLayout";
-import { PotTegel, potSignaal } from "@/features/budget/components/PotMeter";
+import { PotTegel } from "@/features/budget/components/PotMeter";
 import { Avatars, Kaart, Knop, MaandKiezer, Pagina, Sectie } from "@/features/budget/components/ui";
-import { usePotjes, useUitgavenPerPotje } from "@/features/budget/hooks/useBudget";
-import { useMeldingVoorkeuren, useRekeningen, useTransacties, useVasteLasten } from "@/features/budget/hooks/useBudgetData";
+import { useOverzicht } from "@/features/budget/hooks/useOverzicht";
 import {
   DubbelKaart,
   KomtEraanKaart,
@@ -17,14 +16,8 @@ import {
   VerrekenKaart,
   WeekKaart,
 } from "@/features/budget/components/OverzichtKaarten";
-import { komtEraan, vasteLastenDezeMaand, veiligeRuimte, weekoverzicht } from "@/features/budget/lib/inzicht";
-import { meldEenmalig, weekSleutel } from "@/features/budget/lib/meldingen";
-import {
-  huidigeMaand,
-  isZelfdeMaand,
-  korteDatum,
-  maandVoortgang,
-} from "@/features/budget/lib/budget";
+import type { veiligeRuimte } from "@/features/budget/lib/inzicht";
+import { huidigeMaand, korteDatum } from "@/features/budget/lib/budget";
 import type { BudgetMonth, BudgetPot } from "@/features/budget/types";
 
 function begroeting(nu = new Date()) {
@@ -37,70 +30,10 @@ function begroeting(nu = new Date()) {
 
 export default function BudgetOverzicht() {
   const { huishouden } = useOutletContext<BudgetOutletContext>();
-  const hhId = huishouden.household.id;
   const navigate = useNavigate();
   const [maand, setMaand] = useState(huidigeMaand);
-  const { data: potjes = [], isLoading } = usePotjes(hhId);
-  const { data: rekeningen, isLoading: rekeningenLaden } = useRekeningen(hhId);
-  // Ask to link ING only until the household has a bank account it can see.
-  const heeftBank = rekeningenLaden || !!rekeningen?.some((r) => r.provider === "enable_banking");
-  const { data: uitgaven = {} } = useUitgavenPerPotje(hhId, maand);
-  const ditIsNu = isZelfdeMaand(maand, huidigeMaand());
-  const tempo = ditIsNu ? maandVoortgang(maand) : undefined;
-  const { data: lasten = [] } = useVasteLasten(hhId);
-  const { data: maandTx = [] } = useTransacties(hhId, maand);
-  const { data: recenteTx = [] } = useTransacties(hhId, huidigeMaand(), 2);
-  const { data: uit = [] } = useMeldingVoorkeuren();
-  const aankomend = useMemo(
-    () => (ditIsNu ? komtEraan(vasteLastenDezeMaand(lasten, maandTx, maand)) : []),
-    [ditIsNu, lasten, maandTx, maand],
-  );
-  const ruimte = useMemo(
-    () => veiligeRuimte(potjes, uitgaven, aankomend, maand),
-    [potjes, uitgaven, aankomend, maand],
-  );
-
-  const totaal = useMemo(() => {
-    const limiet = potjes.reduce((s, p) => s + p.monthly_limit, 0);
-    const uit = potjes.reduce((s, p) => s + (uitgaven[p.id] ?? 0), 0);
-    return { limiet, uit, over: limiet - uit };
-  }, [potjes, uitgaven]);
-
-  // Worst first: over the limit, then nearly empty, then "will run out early".
-  const aandacht = useMemo(() => {
-    const gewicht = { over: 0, bijna: 1, ok: 2 } as const;
-    return potjes
-      .map((p) => ({ pot: p, uit: uitgaven[p.id] ?? 0, ...potSignaal(uitgaven[p.id] ?? 0, p, maand) }))
-      .filter((r) => r.status !== "ok" || r.opDag)
-      .sort((a, b) => gewicht[a.status] - gewicht[b.status] || (a.opDag ?? 99) - (b.opDag ?? 99));
-  }, [potjes, uitgaven, maand]);
-
-  // Local notifications: a pot crossing 80% or its limit (once per pot per month),
-  // and on Sundays a weekly recap (once per week). Shown when the app is opened.
-  useEffect(() => {
-    if (!ditIsNu || potjes.length === 0) return;
-    const m = `${maand.year}-${maand.month}`;
-    for (const r of aandacht) {
-      const url = `/budget/potjes/${r.pot.id}`;
-      if (r.status === "over" && !uit.includes("potje_over"))
-        meldEenmalig(`${r.pot.id}:${m}:over`, `${r.pot.emoji} ${r.pot.name} is over de limiet`, "Kijk in KordaBudget wat er nog kan.", url);
-      else if (r.status === "bijna" && !uit.includes("potje_bijna"))
-        meldEenmalig(`${r.pot.id}:${m}:bijna`, `${r.pot.emoji} ${r.pot.name} is bijna op`, "Je zit boven de 80% van de limiet.", url);
-    }
-    const w = weekoverzicht(recenteTx, potjes);
-    if (w.deze > 0 && new Date().getDay() === 0 && !uit.includes("week")) {
-      const vergelijk = w.vorige > 0 ? `, ${w.verschil > 0 ? "meer" : "minder"} dan vorige week` : "";
-      meldEenmalig(
-        `week:${huishouden.household.id}:${weekSleutel()}`,
-        "Je week in KordaBudget",
-        `€ ${Math.round(w.deze)} uitgegeven${vergelijk}.`,
-      );
-    }
-  }, [ditIsNu, aandacht, recenteTx, potjes, maand, huishouden.household.id, uit]);
-
-  const gesorteerd = [...potjes].sort((a, b) =>
-    a.scope === b.scope ? a.sort_order - b.sort_order : a.scope === "shared" ? -1 : 1,
-  );
+  const { hhId, potjes, gesorteerd, isLoading, heeftBank, uitgaven, ditIsNu, tempo, recenteTx, aankomend, ruimte, totaal, aandacht } =
+    useOverzicht(huishouden, maand);
 
   return (
     <Pagina titel={`${begroeting()}, ${huishouden.me.display_name}`}>

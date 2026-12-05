@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Drawer } from "vaul";
+import { useIsPC } from "../lib/scherm";
 import { Check, ChevronDown, Settings2 } from "lucide-react";
 import type { Huishouden } from "../hooks/useBudget";
 import { HuishoudenFormulier, type Keuze } from "./BudgetOnboarding";
@@ -19,6 +20,7 @@ export function HuishoudenKiezer({
   compact?: boolean;
 }) {
   const navigate = useNavigate();
+  const pc = useIsPC();
   const [open, setOpen] = useState(false);
   const [formulier, setFormulier] = useState<Keuze | null>(null);
 
@@ -28,7 +30,7 @@ export function HuishoudenKiezer({
   };
 
   return (
-    <Drawer.Root open={open} onOpenChange={(o) => (o ? setOpen(true) : sluit())}>
+    <Drawer.Root open={open} onOpenChange={(o) => (o ? setOpen(true) : sluit())} direction={pc ? "left" : "bottom"}>
       <Drawer.Trigger asChild>
         <button
           type="button"
@@ -51,10 +53,17 @@ export function HuishoudenKiezer({
       </Drawer.Trigger>
 
       <Drawer.Portal>
-        <Drawer.Overlay className="fixed inset-0 z-50 bg-kb-ink/40" />
-        <Drawer.Content className="kb-root fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[92vh] w-full max-w-lg flex-col rounded-t-3xl bg-kb-surface text-kb-ink outline-none">
-          <div className="mx-auto mt-3 h-1.5 w-10 shrink-0 rounded-full bg-kb-line-strong" />
-          <div className="overflow-y-auto px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-4">
+        <Drawer.Overlay className={`fixed inset-0 z-50 ${pc ? "bg-kb-ink/25" : "bg-kb-ink/40"}`} />
+        <Drawer.Content
+          className={
+            pc
+              ? // PC: a panel over the side menu, where the switcher lives.
+                "kb-root fixed inset-y-0 left-0 z-50 flex w-[24rem] flex-col border-r border-kb-line bg-kb-surface text-kb-ink shadow-[24px_0_48px_-24px_rgba(23,24,28,0.25)] outline-none"
+              : "kb-root fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[92vh] w-full max-w-lg flex-col rounded-t-3xl bg-kb-surface text-kb-ink outline-none"
+          }
+        >
+          {!pc && <div className="mx-auto mt-3 h-1.5 w-10 shrink-0 rounded-full bg-kb-line-strong" />}
+          <div className={pc ? "overflow-y-auto px-6 pb-6 pt-6" : "overflow-y-auto px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-4"}>
             <Drawer.Title className="text-lg font-semibold tracking-tight">
               {formulier ? (formulier === "nieuw" ? "Nieuw huishouden" : "Aansluiten met code") : "Huishoudens"}
             </Drawer.Title>

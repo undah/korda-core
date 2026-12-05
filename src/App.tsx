@@ -65,6 +65,7 @@ const KordaBudget = lazy(() => import("./pages/KordaBudget"));
 const BudgetLogin = lazy(() => import("./pages/BudgetLogin"));
 const BudgetLayout = lazy(() => import("./features/budget/components/BudgetLayout"));
 const BudgetOverzicht = lazy(() => import("./pages/budget/BudgetOverzicht"));
+const BudgetOverzichtPC = lazy(() => import("./pages/budget/pc/BudgetOverzichtPC"));
 const BudgetPotjes = lazy(() => import("./pages/budget/BudgetPotjes"));
 const BudgetMeer = lazy(() => import("./pages/budget/BudgetMeer"));
 const BudgetPotDetail = lazy(() => import("./pages/budget/BudgetPotDetail"));
@@ -95,6 +96,7 @@ const SessionLog = lazy(() => import("./pages/SessionLog"));
 const Charting = lazy(() => import("./pages/Charting"));
 import { ProtectedRoute } from "./auth/ProtectedRoute";
 import { AdminRoute, AppToegangRoute } from "./auth/beheerder";
+import { PerScherm } from "./features/budget/components/PerScherm";
 
 
 const queryClient = new QueryClient({
@@ -173,7 +175,7 @@ function AnimatedRoutes() {
           <Route path="/budget/voorwaarden" element={<BudgetVoorwaarden />} />
           <Route element={<ProtectedRoute loginPath="/budget/login" />}>
             <Route element={<BudgetLayout />}>
-              <Route path="/budget/overzicht"   element={<BudgetOverzicht />} />
+              <Route path="/budget/overzicht"   element={<PerScherm telefoon={<BudgetOverzicht />} pc={<BudgetOverzichtPC />} />} />
               <Route path="/budget/potjes"      element={<BudgetPotjes />} />
               <Route path="/budget/potjes/:potId" element={<BudgetPotDetail />} />
               <Route path="/budget/transacties" element={<BudgetTransacties />} />

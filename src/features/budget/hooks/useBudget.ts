@@ -14,6 +14,7 @@ import type {
   TxMetDelen,
 } from "../types";
 import { maakUitnodigingscode, maandGrenzen, verschuifMaand } from "../lib/budget";
+import type { UitgaveRegel } from "../lib/analyse";
 
 // numeric columns can arrive as strings; never let "400" + 0 become "4000".
 const num = (v: unknown) => Number(v ?? 0);
@@ -327,6 +328,30 @@ export function useUitgavenHistorie(householdId: string | undefined, tot: Budget
       for (const r of perMaand)
         for (const k of Object.keys(r.perPot)) r.perPot[k] = Math.max(0, r.perPot[k]);
       return perMaand;
+    },
+  });
+}
+
+/**
+ * Every line of pot spending for the last `aantal` months ending at `tot`, for
+ * day-by-day sums (the PC overview's chart and forecast).
+ */
+export function useUitgavenRegels(householdId: string | undefined, tot: BudgetMonth, aantal = 4) {
+  const { van } = maandGrenzen(verschuifMaand(tot, -(aantal - 1)));
+  const { tot: einde } = maandGrenzen(tot);
+  return useQuery({
+    queryKey: ["budget_lines", householdId, van, einde],
+    enabled: !!householdId,
+    queryFn: async (): Promise<UitgaveRegel[]> => {
+      const { data, error } = await supabase
+        .from("budget_tx_lines")
+        .select("pot_id, amount, booked_on")
+        .eq("household_id", householdId!)
+        .gte("booked_on", van)
+        .lt("booked_on", einde)
+        .not("pot_id", "is", null);
+      if (error) throw error;
+      return (data ?? []).map((t) => ({ pot_id: t.pot_id!, amount: num(t.amount), booked_on: t.booked_on }));
     },
   });
 }

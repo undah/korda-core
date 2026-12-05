@@ -1,12 +1,11 @@
 // src/features/budget/components/PotSheet.tsx — add or edit a pot in a bottom sheet
 import { useEffect, useState, type FormEvent } from "react";
-import { Drawer } from "vaul";
 import { toast } from "sonner";
 import { Lightbulb } from "lucide-react";
 import { useArchiveerPotje, useBewaarPotje, useUitgavenHistorie, type PotInvoer } from "../hooks/useBudget";
 import { formatEuroRond, huidigeMaand, parseBedrag } from "../lib/budget";
 import { GROEPEN, limietVoorstel } from "../lib/inzicht";
-import { Wissel } from "./Blad";
+import { Blad, Wissel } from "./Blad";
 import { IcoonKiezer } from "./IcoonKiezer";
 import type { BudgetPot, BudgetScope, PotGroep } from "../types";
 import { Knop, Veld, foutTekst } from "./ui";
@@ -95,123 +94,112 @@ export function PotSheet({
   };
 
   return (
-    <Drawer.Root open={open} onOpenChange={onOpenChange}>
-      <Drawer.Portal>
-        <Drawer.Overlay className="fixed inset-0 z-50 bg-kb-ink/40" />
-        <Drawer.Content className="kb-root fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[92vh] w-full max-w-lg flex-col rounded-t-3xl bg-kb-surface text-kb-ink outline-none">
-          <div className="mx-auto mt-3 h-1.5 w-10 shrink-0 rounded-full bg-kb-line-strong" />
-          <form
-            onSubmit={verstuur}
-            className="overflow-y-auto px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-4"
-          >
-            <Drawer.Title className="text-lg font-semibold tracking-tight">
-              {pot ? "Potje bewerken" : "Nieuw potje"}
-            </Drawer.Title>
-            <Drawer.Description className="mt-1 text-sm text-kb-ink2">
-              Wat over is aan het eind van de maand, gaat naar sparen.
-            </Drawer.Description>
+    <Blad
+      open={open}
+      onOpenChange={onOpenChange}
+      titel={pot ? "Potje bewerken" : "Nieuw potje"}
+      beschrijving="Wat over is aan het eind van de maand, gaat naar sparen."
+    >
+      <form onSubmit={verstuur}>
+        <div className="space-y-4">
+          <Veld
+            label="Naam"
+            placeholder="Bijv. Boodschappen"
+            value={naam}
+            onChange={(e) => setNaam(e.target.value)}
+            maxLength={40}
+            required
+          />
 
-            <div className="mt-5 space-y-4">
-              <Veld
-                label="Naam"
-                placeholder="Bijv. Boodschappen"
-                value={naam}
-                onChange={(e) => setNaam(e.target.value)}
-                maxLength={40}
-                required
-              />
+          {/* min-w-0: a fieldset won't shrink below its widest child (the scrolling tab row) otherwise. */}
+          <fieldset className="min-w-0">
+            <legend className="mb-1.5 text-sm font-medium">Icoon</legend>
+            <IcoonKiezer waarde={emoji} onChange={setEmoji} />
+          </fieldset>
 
-              {/* min-w-0: a fieldset won't shrink below its widest child (the scrolling tab row) otherwise. */}
-              <fieldset className="min-w-0">
-                <legend className="mb-1.5 text-sm font-medium">Icoon</legend>
-                <IcoonKiezer waarde={emoji} onChange={setEmoji} />
-              </fieldset>
+          <Veld
+            label="Limiet per maand (€)"
+            inputMode="decimal"
+            placeholder="400"
+            value={limiet}
+            onChange={(e) => setLimiet(e.target.value)}
+            hint={limiet ? `${formatEuroRond(parseBedrag(limiet))} per maand` : undefined}
+            required
+          />
+          {voorstel && (
+            <button
+              type="button"
+              onClick={() => setLimiet(String(voorstel.bedrag))}
+              className="-mt-1 flex w-full items-start gap-2.5 rounded-xl bg-kb-accent-soft px-3 py-2.5 text-left text-sm text-kb-accent-ink hover:bg-kb-accent-soft/70"
+            >
+              <Lightbulb className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>
+                De afgelopen {voorstel.maanden} maanden gaf je gemiddeld zo'n{" "}
+                <strong>{formatEuroRond(voorstel.bedrag)}</strong> uit. Tik om dat als limiet te nemen.
+              </span>
+            </button>
+          )}
 
-              <Veld
-                label="Limiet per maand (€)"
-                inputMode="decimal"
-                placeholder="400"
-                value={limiet}
-                onChange={(e) => setLimiet(e.target.value)}
-                hint={limiet ? `${formatEuroRond(parseBedrag(limiet))} per maand` : undefined}
-                required
-              />
-              {voorstel && (
+          <fieldset>
+            <legend className="mb-1.5 text-sm font-medium">Soort</legend>
+            <Wissel<"flexibel" | "vast">
+              opties={[
+                { id: "flexibel", titel: "Flexibel", uitleg: "Boodschappen, uit eten" },
+                { id: "vast", titel: "Vast bedrag", uitleg: "Huur, abonnementen" },
+              ]}
+              waarde={kind}
+              onChange={setKind}
+            />
+          </fieldset>
+
+          <fieldset>
+            <legend className="mb-1.5 text-sm font-medium">Waar valt het onder?</legend>
+            <Wissel<PotGroep>
+              opties={GROEPEN.map((g) => ({ id: g.id, titel: g.titel, uitleg: g.uitleg.split(",")[0] }))}
+              waarde={groep as PotGroep}
+              onChange={setGroep}
+            />
+          </fieldset>
+
+          <fieldset>
+            <legend className="mb-1.5 text-sm font-medium">Voor wie</legend>
+            <div className="grid grid-cols-2 gap-2">
+              {(
+                [
+                  { id: "shared", titel: "Gedeeld", uitleg: "Jullie zien het allebei" },
+                  { id: "personal", titel: "Persoonlijk", uitleg: "Alleen jij ziet het" },
+                ] as const
+              ).map((o) => (
                 <button
+                  key={o.id}
                   type="button"
-                  onClick={() => setLimiet(String(voorstel.bedrag))}
-                  className="-mt-1 flex w-full items-start gap-2.5 rounded-xl bg-kb-accent-soft px-3 py-2.5 text-left text-sm text-kb-accent-ink hover:bg-kb-accent-soft/70"
+                  aria-pressed={scope === o.id}
+                  onClick={() => setScope(o.id)}
+                  className={`rounded-xl border px-3 py-2.5 text-left transition-colors ${
+                    scope === o.id
+                      ? "border-kb-accent bg-kb-accent-soft"
+                      : "border-kb-line-strong bg-white hover:bg-kb-sunk/60"
+                  }`}
                 >
-                  <Lightbulb className="mt-0.5 h-4 w-4 shrink-0" />
-                  <span>
-                    De afgelopen {voorstel.maanden} maanden gaf je gemiddeld zo'n{" "}
-                    <strong>{formatEuroRond(voorstel.bedrag)}</strong> uit. Tik om dat als limiet te nemen.
-                  </span>
+                  <span className="block text-sm font-medium">{o.titel}</span>
+                  <span className="block text-xs text-kb-ink2">{o.uitleg}</span>
                 </button>
-              )}
-
-              <fieldset>
-                <legend className="mb-1.5 text-sm font-medium">Soort</legend>
-                <Wissel<"flexibel" | "vast">
-                  opties={[
-                    { id: "flexibel", titel: "Flexibel", uitleg: "Boodschappen, uit eten" },
-                    { id: "vast", titel: "Vast bedrag", uitleg: "Huur, abonnementen" },
-                  ]}
-                  waarde={kind}
-                  onChange={setKind}
-                />
-              </fieldset>
-
-              <fieldset>
-                <legend className="mb-1.5 text-sm font-medium">Waar valt het onder?</legend>
-                <Wissel<PotGroep>
-                  opties={GROEPEN.map((g) => ({ id: g.id, titel: g.titel, uitleg: g.uitleg.split(",")[0] }))}
-                  waarde={groep as PotGroep}
-                  onChange={setGroep}
-                />
-              </fieldset>
-
-              <fieldset>
-                <legend className="mb-1.5 text-sm font-medium">Voor wie</legend>
-                <div className="grid grid-cols-2 gap-2">
-                  {(
-                    [
-                      { id: "shared", titel: "Gedeeld", uitleg: "Jullie zien het allebei" },
-                      { id: "personal", titel: "Persoonlijk", uitleg: "Alleen jij ziet het" },
-                    ] as const
-                  ).map((o) => (
-                    <button
-                      key={o.id}
-                      type="button"
-                      aria-pressed={scope === o.id}
-                      onClick={() => setScope(o.id)}
-                      className={`rounded-xl border px-3 py-2.5 text-left transition-colors ${
-                        scope === o.id
-                          ? "border-kb-accent bg-kb-accent-soft"
-                          : "border-kb-line-strong bg-white hover:bg-kb-sunk/60"
-                      }`}
-                    >
-                      <span className="block text-sm font-medium">{o.titel}</span>
-                      <span className="block text-xs text-kb-ink2">{o.uitleg}</span>
-                    </button>
-                  ))}
-                </div>
-              </fieldset>
+              ))}
             </div>
+          </fieldset>
+        </div>
 
-            <div className="mt-6 flex flex-col gap-2">
-              <Knop type="submit" disabled={bewaar.isPending}>
-                {pot ? "Opslaan" : "Potje toevoegen"}
-              </Knop>
-              {pot && (
-                <Knop type="button" variant="gevaar" onClick={verwijder} disabled={archiveer.isPending}>
-                  {zekerVerwijderen ? "Zeker weten? Tik nogmaals" : "Potje verwijderen"}
-                </Knop>
-              )}
-            </div>
-          </form>
-        </Drawer.Content>
-      </Drawer.Portal>
-    </Drawer.Root>
+        <div className="mt-6 flex flex-col gap-2">
+          <Knop type="submit" disabled={bewaar.isPending}>
+            {pot ? "Opslaan" : "Potje toevoegen"}
+          </Knop>
+          {pot && (
+            <Knop type="button" variant="gevaar" onClick={verwijder} disabled={archiveer.isPending}>
+              {zekerVerwijderen ? "Zeker weten? Tik nogmaals" : "Potje verwijderen"}
+            </Knop>
+          )}
+        </div>
+      </form>
+    </Blad>
   );
 }

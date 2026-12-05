@@ -2,7 +2,9 @@
 // "Bedragen verbergen" is for checking your budget on the train or at the till
 // without your balance being readable over your shoulder.
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
+import { Eye, EyeOff } from "lucide-react";
 import { formatEuro, formatEuroRond } from "../lib/budget";
+import { IcoonKnop } from "./ui";
 
 const OPSLAG = "kb-bedragen-verbergen";
 const VERBORGEN = "€ ••••";
@@ -53,4 +55,19 @@ export function useBedragen(): BedragContext {
   const ctx = useContext(Ctx);
   // Outside the app shell (landing, login) amounts are never private data.
   return ctx ?? { verborgen: false, wissel: () => {}, euro: formatEuro, euroRond: formatEuroRond };
+}
+
+/** Show or hide every amount in the app. */
+export function OogKnop() {
+  const { verborgen, wissel } = useBedragen();
+  return (
+    <IcoonKnop
+      onClick={wissel}
+      aria-pressed={verborgen}
+      aria-label={verborgen ? "Bedragen tonen" : "Bedragen verbergen"}
+      title={verborgen ? "Bedragen tonen" : "Bedragen verbergen"}
+    >
+      {verborgen ? <EyeOff className="h-[1.15rem] w-[1.15rem]" /> : <Eye className="h-[1.15rem] w-[1.15rem]" />}
+    </IcoonKnop>
+  );
 }
