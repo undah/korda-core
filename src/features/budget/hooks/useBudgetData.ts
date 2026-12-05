@@ -602,6 +602,8 @@ export type SchuldInvoer = {
   balance_date: string;
   monthly_payment: number;
   day_of_month: number;
+  /** Left out: unchanged. */
+  first_due_on?: string | null;
   interest_rate: number;
   scope: BudgetScope;
 };

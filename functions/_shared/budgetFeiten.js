@@ -104,6 +104,8 @@ export function schuldenTekst(standen, afgelost, nu) {
         return 'termijn betaald';
       case 'deels':
         return `deels betaald, nog ${euro(s.nogTeBetalen)} te gaan`;
+      case 'later':
+        return `nog niets: de eerste termijn is op ${s.start} (over ${s.dagen} ${s.dagen === 1 ? 'dag' : 'dagen'})`;
       case 'te_laat':
         return `${s.dagen === 1 ? '1 dag' : `${s.dagen} dagen`} te laat, nog ${euro(s.nogTeBetalen)} te betalen (stond op de ${s.vervaldag}e)`;
       default:

@@ -115,7 +115,11 @@ export function SchuldenKaart({ householdId }: { householdId: string }) {
   if (actief.length === 0) return null;
   const nog = standen.reduce((s, x) => s + x.nogTeBetalen, 0);
   const teLaat = standen.filter((s) => s.status === "te_laat");
-  const volgende = standen.find((s) => s.status === "binnenkort" || s.status === "gepland" || s.status === "deels");
+  const volgende =
+    standen.find((s) => s.status === "binnenkort" || s.status === "gepland" || s.status === "deels") ??
+    standen.filter((s) => s.status === "later").sort((a, b) => a.dagen - b.dagen)[0];
+  // Only debts that haven't started yet: nothing was due, so nothing is "paid".
+  const lopend = standen.some((s) => s.status !== "later" && s.status !== "afgelost");
   return (
     <Link to="/budget/schulden" className="block rounded-2xl border border-kb-line bg-kb-surface p-4 transition-colors hover:bg-kb-sunk/60">
       <span className="flex items-center justify-between gap-3">
@@ -123,7 +127,7 @@ export function SchuldenKaart({ householdId }: { householdId: string }) {
           <HandCoins className="h-4 w-4 text-kb-accent-ink" /> Schulden
         </span>
         <span className={`whitespace-nowrap text-sm font-medium tabular-nums ${nog > 0.005 ? "text-kb-warn-ink" : "text-kb-good-ink"}`}>
-          {nog > 0.005 ? `nog ${euroRond(nog)}` : "Alles betaald"}
+          {nog > 0.005 ? `nog ${euroRond(nog)}` : lopend ? "Alles betaald" : "Nog niets te betalen"}
         </span>
       </span>
       {teLaat.slice(0, 2).map((s) => (
@@ -133,7 +137,10 @@ export function SchuldenKaart({ householdId }: { householdId: string }) {
       ))}
       {teLaat.length === 0 && volgende && (
         <span className="mt-2 block text-sm text-kb-ink2">
-          Volgende: {volgende.schuld.name} op {korteDatum(maand, volgende.vervaldag)}
+          Volgende: {volgende.schuld.name} op{" "}
+          {volgende.start
+            ? korteDatum(huidigeMaand(new Date(`${volgende.start}T12:00:00`)), Number(volgende.start.slice(8, 10)))
+            : korteDatum(maand, volgende.vervaldag)}
         </span>
       )}
       {plan.eind && (

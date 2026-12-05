@@ -303,7 +303,9 @@ export async function meldingen(env) {
           // Next month's instalment counts as paid when something went out in the last few days.
           const al = zelfdeMaand ? s.status === 'betaald' : s.betalingen.some((b) => b.datum >= isoMin(nl.datum, 3));
           const bedrag = zelfdeMaand ? s.nogTeBetalen : Math.min(d.monthly_payment, s.rest);
-          if (dagMorgen === morgen.getUTCDate() && !al && bedrag > 0.005) {
+          // Not before the first instalment.
+          const begonnen = !d.first_due_on || morgen.toISOString().slice(0, 10) >= d.first_due_on;
+          if (dagMorgen === morgen.getUTCDate() && !al && bedrag > 0.005 && begonnen) {
             kandidaten.push({
               type: 'schuld_morgen',
               aan,

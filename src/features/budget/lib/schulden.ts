@@ -78,7 +78,8 @@ export function betalingenPerSchuld(
   return uit;
 }
 
-export type SchuldStatus = "afgelost" | "betaald" | "deels" | "te_laat" | "binnenkort" | "gepland";
+/** "later": the first instalment falls in a later month, so nothing is due yet. */
+export type SchuldStatus = "afgelost" | "betaald" | "deels" | "te_laat" | "binnenkort" | "gepland" | "later";
 
 export type SchuldStand = {
   schuld: BudgetDebt;
@@ -92,8 +93,10 @@ export type SchuldStand = {
   nogTeBetalen: number;
   vervaldag: number;
   status: SchuldStatus;
-  /** Days late, or days until it's due. */
+  /** Days late, or days until it's due (with "later": until the first instalment). */
   dagen: number;
+  /** The first instalment (YYYY-MM-DD) when it falls in a later month. */
+  start: string | null;
   betalingen: Betaling[];
   /** The pot its bank payments were last booked against, if any. */
   potId: string | null;
@@ -101,19 +104,33 @@ export type SchuldStand = {
 
 const BINNENKORT = 7;
 
+const maandSleutel = (m: BudgetMonth) => `${m.year}-${String(m.month).padStart(2, "0")}`;
+const dagNr = (iso: string) => Math.round(new Date(`${iso}T12:00:00`).getTime() / 86400000);
+
+/** Months from `m` to the month of the first instalment (0 when it has started). */
+export const maandenTotStart = (schuld: BudgetDebt, m: BudgetMonth) => {
+  if (!schuld.first_due_on) return 0;
+  const [j, mm] = schuld.first_due_on.split("-").map(Number);
+  return Math.max(0, (j - m.year) * 12 + (mm - m.month));
+};
+
 export function schuldStand(schuld: BudgetDebt, betalingen: Betaling[], nu = new Date()): SchuldStand {
   const maand = huidigeMaand(nu);
   const na = betalingen.filter((b) => b.datum > schuld.balance_date).reduce((s, b) => s + b.bedrag, 0);
   const rest = rond(Math.max(0, schuld.balance - na));
   const betaaldDezeMaand = rond(betalingen.filter((b) => inMaand(b.datum, maand)).reduce((s, b) => s + b.bedrag, 0));
-  const termijn = rond(Math.min(schuld.monthly_payment, rest + betaaldDezeMaand));
+  // Before the first instalment's month nothing is due; in its month, not before its day.
+  const later = maandenTotStart(schuld, maand) > 0;
+  const startDag = schuld.first_due_on?.slice(0, 7) === maandSleutel(maand) ? Number(schuld.first_due_on.slice(8, 10)) : 0;
+  const termijn = later ? 0 : rond(Math.min(schuld.monthly_payment, rest + betaaldDezeMaand));
   const nogTeBetalen = rond(Math.max(0, termijn - betaaldDezeMaand));
-  const vervaldag = Math.min(schuld.day_of_month, dagenInMaand(maand));
+  const vervaldag = Math.min(Math.max(schuld.day_of_month, startDag), dagenInMaand(maand));
   const vandaag = nu.getDate();
   const afgelost = schuld.original_amount > 0 ? Math.min(1, Math.max(0, 1 - rest / schuld.original_amount)) : 0;
 
   let status: SchuldStatus;
   if (rest <= 0.005 && nogTeBetalen <= 0.005) status = "afgelost";
+  else if (later) status = "later";
   else if (nogTeBetalen <= Math.max(0.5, termijn * 0.01)) status = "betaald";
   else if (betaaldDezeMaand > 0) status = "deels";
   else if (vandaag > vervaldag) status = "te_laat";
@@ -129,7 +146,8 @@ export function schuldStand(schuld: BudgetDebt, betalingen: Betaling[], nu = new
     nogTeBetalen,
     vervaldag,
     status,
-    dagen: Math.abs(vervaldag - vandaag),
+    dagen: later ? dagNr(schuld.first_due_on!) - dagNr(dagSleutel(nu)) : Math.abs(vervaldag - vandaag),
+    start: later ? schuld.first_due_on! : null,
     betalingen,
     potId: [...betalingen].reverse().find((b) => b.bron === "bank" && b.potId)?.potId ?? null,
   };
@@ -145,6 +163,19 @@ export function schuldStanden(
   return schulden
     .map((s) => schuldStand(s, per[s.id] ?? [], nu))
     .sort((a, b) => a.vervaldag - b.vervaldag || a.schuld.name.localeCompare(b.schuld.name));
+}
+
+/**
+ * The date of the next instalment still to pay: the first one when it's yet to
+ * come, this month's while it's open, otherwise next month's.
+ */
+export function volgendeTermijn(stand: SchuldStand, nu = new Date()): string {
+  const maand = huidigeMaand(nu);
+  if (stand.start) return stand.start;
+  const open = stand.status === "te_laat" || stand.status === "deels" || stand.status === "binnenkort" || stand.status === "gepland";
+  const m = open ? maand : verschuifMaand(maand, 1);
+  const dag = open ? stand.vervaldag : Math.min(stand.schuld.day_of_month, dagenInMaand(m));
+  return `${maandSleutel(m)}-${String(dag).padStart(2, "0")}`;
 }
 
 /** Earliest date the payment sums need transactions from. */
@@ -192,6 +223,7 @@ export function aflosPlan(standen: SchuldStand[], extra = 0, nu = new Date()): A
   const saldo = open.map((s) => s.rest);
   const rente = open.map((s) => s.schuld.interest_rate / 100 / 12);
   const termijn = open.map((s) => s.schuld.monthly_payment);
+  const start = open.map((s) => maandenTotStart(s.schuld, huidigeMaand(nu)));
   const budget = termijn.reduce((a, b) => a + b, 0) + extra;
   const begin = huidigeMaand(nu);
   const klaar: Record<string, BudgetMonth | null> = Object.fromEntries(ids.map((id) => [id, null]));
@@ -201,15 +233,16 @@ export function aflosPlan(standen: SchuldStand[], extra = 0, nu = new Date()): A
     const maand = verschuifMaand(begin, k);
     if (k > 0) saldo.forEach((b, i) => (saldo[i] = rond(b + b * rente[i])));
     maanden.push({ maand, stand: [...saldo] });
-    let pot = budget;
+    // A debt that hasn't started yet doesn't free up its instalment for the others.
+    let pot = budget - termijn.reduce((t, x, i) => t + (k < start[i] ? x : 0), 0);
     saldo.forEach((b, i) => {
-      if (b <= 0.005) return;
+      if (b <= 0.005 || k < start[i]) return;
       const deel = Math.min(k === 0 ? open[i].nogTeBetalen : termijn[i], b);
       saldo[i] = rond(b - deel);
       pot -= deel;
     });
     if (extra > 0 && k > 0) {
-      const opVolgorde = saldo.map((b, i) => ({ b, i })).filter((x) => x.b > 0.005).sort((a, b) => a.b - b.b);
+      const opVolgorde = saldo.map((b, i) => ({ b, i })).filter((x) => x.b > 0.005 && k >= start[x.i]).sort((a, b) => a.b - b.b);
       for (const { i } of opVolgorde) {
         if (pot <= 0.005) break;
         const deel = Math.min(pot, saldo[i]);

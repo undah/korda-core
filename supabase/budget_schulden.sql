@@ -21,6 +21,7 @@ create table if not exists public.budget_debts (
   balance_date    date not null default current_date,
   monthly_payment numeric(12,2) not null check (monthly_payment > 0),
   day_of_month    integer not null default 1 check (day_of_month between 1 and 31),
+  first_due_on    date,                                   -- eerste termijn, als die nog moet komen
   interest_rate   numeric(5,2) not null default 0 check (interest_rate between 0 and 99),  -- % per jaar
   scope           text not null default 'shared' check (scope in ('shared', 'personal')),
   owner_id        uuid references auth.users(id) on delete cascade,
@@ -28,6 +29,8 @@ create table if not exists public.budget_debts (
   created_at      timestamptz not null default now(),
   check ((scope = 'personal') = (owner_id is not null))
 );
+-- Added after the first release: when the first instalment is (null: already running).
+alter table public.budget_debts add column if not exists first_due_on date;
 create index if not exists budget_debts_hh on public.budget_debts (household_id);
 alter table public.budget_debts enable row level security;
 drop policy if exists debts_all on public.budget_debts;

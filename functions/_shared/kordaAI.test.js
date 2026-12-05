@@ -239,6 +239,17 @@ describe('schulden', () => {
     );
   });
 
+  it('een schuld die pas later begint is niet te laat en telt nog niet mee', async () => {
+    schuldData.debts[0] = { ...schuldData.debts[0], first_due_on: '2027-01-01' };
+    const feiten = await verzamelFeiten(env, 'hh1', 'u1');
+    const t = nbsp(feiten.tekst);
+    expect(t).toContain('deze maand: nog niets: de eerste termijn is op 2027-01-01 (over 22 dagen)');
+    expect(t).not.toContain('aflossing schuld');
+    const { acties, notities } = await maakVoorstel([{ name: 'schuld_betaald', input: { schuld: 's1' } }], { ...feiten, userId: 'u1' });
+    expect(acties).toEqual([]);
+    expect(notities).toEqual(['Belastingdienst begint pas op 2027-01-01; deze maand staat er niets open.']);
+  });
+
   it('Korda AI kan een termijn op betaald zetten, maar niet een die al betaald is', async () => {
     const feiten = await verzamelFeiten(env, 'hh1', 'u1');
     const { acties, notities } = await maakVoorstel(

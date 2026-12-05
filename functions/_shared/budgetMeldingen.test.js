@@ -77,6 +77,22 @@ describe('meldingen over schulden', () => {
     expect(titels.some((t) => t.startsWith('Morgen: Odido'))).toBe(true);
   });
 
+  it('herinnert pas aan de eerste termijn, niet aan een maand ervoor', async () => {
+    // 31 December, evening: tomorrow is the 1st.
+    vi.setSystemTime(new Date('2026-12-31T18:00:00Z'));
+    nep.data.schuldTx = [];
+    const titels = async (start) => {
+      nep.verstuurd = [];
+      nep.data.budget_debts = [
+        schuld({ id: 'bel', name: 'Belastingdienst', counterparty: 'belastingdienst', original_amount: '2000', balance: '1300', monthly_payment: '100', day_of_month: 1, first_due_on: start }),
+      ];
+      await meldingen(env);
+      return nep.verstuurd.map((m) => m.title.replace(/ /g, ' '));
+    };
+    expect(await titels('2027-02-01')).toEqual([]);
+    expect(await titels('2027-01-01')).toEqual(['Morgen: termijn Belastingdienst (€ 100,00)']);
+  });
+
   it('niets zolang budget_schulden.sql nog niet gedraaid is', async () => {
     nep.data.budget_debts = undefined;
     await meldingen(env);
