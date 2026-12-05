@@ -33,7 +33,7 @@ function MenuItem({ item }: { item: Item }) {
     <NavLink
       to={item.to}
       className={({ isActive }) =>
-        `flex items-center gap-3 rounded-xl px-3 py-2 text-sm transition-colors ${
+        `flex items-center gap-3 rounded-xl px-3 py-[0.4rem] text-sm transition-colors ${
           isActive ? "bg-kb-accent-soft font-medium text-kb-accent-ink" : "text-kb-ink2 hover:bg-kb-sunk hover:text-kb-ink"
         }`
       }
@@ -130,11 +130,11 @@ export function BudgetPCShell({
 
   return (
     <div className="kb-root flex min-h-screen bg-kb-bg text-kb-ink antialiased">
-      <aside className="sticky top-0 flex h-screen w-60 shrink-0 flex-col border-r border-kb-line bg-kb-surface px-3 py-5">
+      <aside className="sticky top-0 flex h-screen w-60 shrink-0 flex-col border-r border-kb-line bg-kb-surface px-3 py-4">
         <p className="px-3 text-[0.95rem] font-semibold tracking-tight">
           Korda<span className="text-kb-accent">Budget</span>
         </p>
-        <div className="mt-5">
+        <div className="mt-4">
           <HuishoudenKiezer huishoudens={huishoudens} actief={actief} onKies={kies} />
         </div>
         <button
@@ -147,7 +147,7 @@ export function BudgetPCShell({
           <span className="flex-1 text-left">Zoek…</span>
           <kbd className="rounded border border-kb-line-strong bg-kb-surface px-1.5 font-sans text-[0.68rem] font-medium">Ctrl K</kbd>
         </button>
-        <nav className="mt-5 flex flex-1 flex-col gap-5 overflow-y-auto" aria-label="Hoofdmenu">
+        <nav className="mt-4 flex flex-1 flex-col gap-4 overflow-y-auto" aria-label="Hoofdmenu">
           {groepen.map((g) => (
             <div key={g.titel}>
               <p className="px-3 pb-1.5 text-[0.68rem] font-semibold uppercase tracking-[0.08em] text-kb-ink3">{g.titel}</p>
