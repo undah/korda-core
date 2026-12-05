@@ -187,7 +187,7 @@ export default function BudgetVerrekenen() {
 }
 
 /** How shared costs are divided. Edited as percentages; stored as weights. */
-function Verdeelsleutel({ householdId }: { householdId: string }) {
+export function Verdeelsleutel({ householdId }: { householdId: string }) {
   const { huishouden } = useOutletContext<BudgetOutletContext>();
   const leden = huishouden.members;
   const zet = useZetVerdeelsleutel();
