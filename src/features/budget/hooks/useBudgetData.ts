@@ -259,6 +259,7 @@ export type KordaActie =
     }
   | { type: "maak_doel"; code: string; naam: string; emoji: string; doelbedrag: number; deadline: string | null; gedeeld: boolean; omschrijving: string }
   | { type: "stort_in_doel"; doelId: string | null; nieuwDoel: string | null; bedrag: number; omschrijving: string }
+  | { type: "schuld_betaald"; schuldId: string; bedrag: number; omschrijving: string }
   | { type: "notitie"; txId: string; tekst: string; omschrijving: string }
   | { type: "maak_uitnodiging"; omschrijving: string }
   | { type: "wijzig_mijn_naam"; naam: string; omschrijving: string };
@@ -394,6 +395,17 @@ export function useVoerKordaVoorstelUit() {
           );
           break;
         }
+        case "schuld_betaald":
+          // Same write as "Al betaald" on the Schulden screen.
+          await ok(
+            supabase.from("budget_debt_payments").insert({
+              debt_id: a.schuldId,
+              household_id: p.householdId,
+              amount: a.bedrag,
+              paid_on: dagSleutel(new Date()),
+            }),
+          );
+          break;
         case "notitie":
           await ok(supabase.from("budget_transactions").update({ note: a.tekst }).eq("id", a.txId));
           break;

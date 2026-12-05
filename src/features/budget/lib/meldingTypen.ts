@@ -16,7 +16,9 @@ export const MELDING_TYPEN = [
   { id: "maand_afsluiten", groep: "Overzicht", titel: "Maand afsluiten", uitleg: "Begin van de maand: wat er over is, en waar het heen kan." },
   { id: "inzichten", groep: "Overzicht", titel: "Nieuwe inzichten", uitleg: "Zondagavond en op de 1e: wat Korda AI opviel." },
   { id: "indelen", groep: "Overzicht", titel: "Betalingen indelen", uitleg: "Hooguit wekelijks, als er 10 of meer op een potje wachten." },
-  { id: "mijlpaal", groep: "Doelen", titel: "Mijlpalen", uitleg: "Een spaardoel op 25, 50, 75 of 100%, en maanden op rij binnen budget." },
+  { id: "mijlpaal", groep: "Doelen", titel: "Mijlpalen", uitleg: "Een spaardoel op 25, 50, 75 of 100%, maanden op rij binnen budget, en een schuld die helemaal is afgelost." },
+  { id: "schuld_morgen", groep: "Schulden", titel: "Termijn morgen", uitleg: "De avond voordat een termijn van een schuld betaald moet zijn." },
+  { id: "schuld_te_laat", groep: "Schulden", titel: "Termijn te laat", uitleg: "Twee dagen na de vervaldag, als ik nog geen betaling heb gezien." },
   { id: "toestemming", groep: "Bankkoppeling", titel: "Koppeling verloopt", uitleg: "14 en 3 dagen voordat je ING-koppeling verloopt." },
 ] as const;
 

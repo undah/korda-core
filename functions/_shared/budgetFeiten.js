@@ -21,6 +21,7 @@ import {
   vasteLastenDezeMaand,
   veiligeRuimte,
 } from '../../src/features/budget/lib/inzicht.ts';
+import { aflosPlan, nodigVanaf, schuldStanden, soortTitel } from '../../src/features/budget/lib/schulden.ts';
 
 const q = encodeURIComponent;
 export const euro = (n) => new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR' }).format(n);
@@ -79,6 +80,72 @@ function betaaldag(txs) {
   return { dag: dagen[Math.floor(dagen.length / 2)], perMaand: grootste };
 }
 
+const schuldGetallen = (d) => ({
+  ...d,
+  original_amount: Number(d.original_amount),
+  balance: Number(d.balance),
+  monthly_payment: Number(d.monthly_payment),
+  interest_rate: Number(d.interest_rate),
+});
+
+const maandTekst = (m) =>
+  new Intl.DateTimeFormat('nl-NL', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(m.year, m.month - 1, 15)));
+
+/** The debt lines of the fact sheet: one per debt (code s1..), the totals, and the payoff dates. */
+export function schuldenTekst(standen, afgelost, nu) {
+  if (!standen.length && !afgelost.length) return [];
+  const plan = aflosPlan(standen, 0, nu);
+  const deze = (s) => {
+    switch (s.status) {
+      case 'afgelost':
+        return 'helemaal afgelost';
+      case 'betaald':
+        return 'termijn betaald';
+      case 'deels':
+        return `deels betaald, nog ${euro(s.nogTeBetalen)} te gaan`;
+      case 'te_laat':
+        return `${s.dagen === 1 ? '1 dag' : `${s.dagen} dagen`} te laat, nog ${euro(s.nogTeBetalen)} te betalen (stond op de ${s.vervaldag}e)`;
+      default:
+        return `nog te betalen: ${euro(s.nogTeBetalen)} ${s.dagen === 0 ? 'vandaag' : s.dagen === 1 ? 'morgen' : `over ${s.dagen} dagen`} (de ${s.vervaldag}e)`;
+    }
+  };
+  const regels = standen.map((s, i) => {
+    const d = s.schuld;
+    const klaar = plan.klaar[d.id];
+    return [
+      `s${i + 1} ${d.name} (${soortTitel(d.soort).toLowerCase()}${d.scope === 'shared' ? '' : ', persoonlijk'})`,
+      `nog ${euro(s.rest)} open van ${euro(d.original_amount)} (${Math.round(s.afgelost * 100)}% afgelost)`,
+      `${euro(d.monthly_payment)} per maand rond de ${d.day_of_month}e`,
+      d.interest_rate > 0 ? `${String(d.interest_rate).replace('.', ',')}% rente per jaar` : 'geen rente',
+      `deze maand: ${deze(s)}`,
+      s.status === 'afgelost' ? null : klaar ? `klaar in ${maandTekst(klaar)}` : 'de termijn dekt de rente niet: zo komt hij nooit af',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  });
+  const open = standen.filter((s) => s.status !== 'afgelost');
+  const uit = [];
+  if (standen.length) {
+    uit.push('Schulden (uit Meer → Schulden; betalingen aan de schuldeiser herken ik zelf in de transacties):', ...regels);
+  }
+  if (open.length) {
+    const rest = open.reduce((a, s) => a + s.rest, 0);
+    const termijnen = open.reduce((a, s) => a + s.termijn, 0);
+    const nog = open.reduce((a, s) => a + s.nogTeBetalen, 0);
+    const wanneer = (extra) => {
+      const p = extra ? aflosPlan(standen, extra, nu) : plan;
+      return p.eind ? maandTekst(p.eind) : 'niet in zicht';
+    };
+    uit.push(
+      `Schulden samen: nog ${euro(rest)} open; deze maand ${euro(termijnen)} aan termijnen, daarvan nog ${euro(nog)} te betalen. ` +
+        `Schuldenvrij zoals nu: ${wanneer(0)}. Met elke maand extra aflossen vanaf volgende maand (het extra eerst naar de kleinste schuld, ` +
+        `daarna schuift het door): € 50 extra → ${wanneer(50)}; € 100 extra → ${wanneer(100)}; € 200 extra → ${wanneer(200)}.`,
+    );
+  }
+  if (afgelost.length) uit.push(`Afgeloste schulden: ${afgelost.map((d) => `${d.name} (${euro(d.original_amount)})`).join('; ')}.`);
+  return uit;
+}
+
 /**
  * Returns { tekst, alias, transacties, txAlias, potten, ..., zicht }: tekst is
  * the fact sheet for the model, alias maps short pot codes (p1..) to pot ids,
@@ -96,7 +163,7 @@ export async function verzamelFeiten(env, householdId, userId = null) {
   const vanafTrend = `${maandTerug(vandaag, 6)}-01`;
   const hh = `household_id=eq.${q(householdId)}`;
 
-  const [huishouden, potjes, regels, tx, oudste, rekeningen, lasten, doelen, stortingen, wensen] = await Promise.all([
+  const [huishouden, potjes, regels, tx, oudste, rekeningen, lasten, doelen, stortingen, wensen, schuldRijen, schuldBetalingen] = await Promise.all([
     db(env, `budget_households?id=eq.${q(householdId)}&select=savings_balance,savings_updated_at`).catch(() => null),
     db(env, `budget_pots?${hh}&select=id,name,emoji,monthly_limit,kind,scope,owner_id,groep,archived_at&order=sort_order`),
     alleRijen(env, `budget_tx_lines?${hh}&booked_on=gte.${vanafTrend}&select=pot_id,amount,booked_on&order=booked_on.desc,transaction_id,pot_id`),
@@ -110,6 +177,9 @@ export async function verzamelFeiten(env, householdId, userId = null) {
     db(env, `budget_goals?${hh}&archived_at=is.null&select=id,name,emoji,target,deadline,scope,owner_id`),
     db(env, `budget_goal_entries?${hh}&select=goal_id,amount`),
     db(env, `budget_wishes?${hh}&status=eq.wachten&select=name,price,wait_until,scope,owner_id&order=created_at`).catch(() => null),
+    // Before budget_schulden.sql has run there are no debts.
+    db(env, `budget_debts?${hh}&select=*&order=created_at`).catch(() => null),
+    db(env, `budget_debt_payments?${hh}&select=*`).catch(() => null),
   ]);
 
   const zichtbaar = (x) => x.scope === 'shared' || (!!userId && x.owner_id === userId);
@@ -292,6 +362,32 @@ export async function verzamelFeiten(env, householdId, userId = null) {
         }${w.scope === 'shared' ? '' : ', persoonlijk'})`,
     );
 
+
+  // Debts: where each stands this month, and when they're gone (as now, and with a bit extra).
+  const schulden = (schuldRijen ?? []).filter(zichtbaar).map(schuldGetallen);
+  const lopend = schulden.filter((d) => !d.archived_at);
+  const vandaagDatum = new Date(Date.UTC(jaar, maand - 1, dag, 12));
+  let schuldTx = [];
+  if (lopend.length) {
+    schuldTx = (
+      await alleRijen(
+        env,
+        `budget_transactions?${hh}&booked_on=gte.${nodigVanaf(lopend, vandaagDatum)}&amount=lt.0&select=id,account_id,booked_on,amount,counterparty&order=booked_on.desc,id`,
+        { max: 10000 },
+      )
+    )
+      .filter(eigenRekening)
+      .map((t) => ({ ...t, amount: Number(t.amount) }));
+  }
+  const schuldStand = schuldStanden(
+    lopend,
+    schuldTx,
+    (schuldBetalingen ?? []).map((b) => ({ ...b, amount: Number(b.amount) })),
+    vandaagDatum,
+  );
+  const schuldAlias = new Map(schuldStand.map((s, i) => [`s${i + 1}`, s.schuld.id]));
+  const schuldRegels = schuldenTekst(schuldStand, schulden.filter((d) => d.archived_at), vandaagDatum);
+
   const tekst = [
     `Vandaag: ${weekdag} ${vandaag} (dag ${dag} van ${dagenInMaand}, ${Math.round(voortgang * 100)}% van de maand).`,
     `Potjes${userId ? '' : ' (alleen gedeelde)'}:`,
@@ -309,6 +405,7 @@ export async function verzamelFeiten(env, householdId, userId = null) {
     abonnementen.length ? `Abonnementen: ${abonnementen.map((a) => `${a.name} ${euro(a.amount)}/${a.cadence}`).join('; ')}.` : null,
     doelRegels.length ? `Spaardoelen: ${doelRegels.join('; ')}.` : null,
     wensRegels.length ? `Wensenlijst: ${wensRegels.join('; ')}.` : null,
+    ...schuldRegels,
     nogIndelen ? `Nog niet ingedeeld deze maand: ${nogIndelen} betalingen.` : null,
   ]
     .filter(Boolean)
@@ -389,6 +486,8 @@ export async function verzamelFeiten(env, householdId, userId = null) {
     splitsbaar,
     doelAlias,
     doelen: doelenInZicht,
+    schuldAlias,
+    schulden: schuldStand,
     gespaard,
     zoekIngedeeld,
     zicht: { householdId, userId, allePots, allePotIds, alias, potAlias, zichtbaarTx, regelVan, oudsteData, vandaag },

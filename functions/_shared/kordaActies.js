@@ -163,6 +163,17 @@ export const TOOLS = [
     },
   },
   {
+    name: 'schuld_betaald',
+    description:
+      'Stel voor de termijn van deze maand van een schuld op betaald te zetten, als iemand zegt dat die al betaald is (bijvoorbeeld vanaf een rekening die KordaBudget niet ziet).',
+    input_schema: {
+      type: 'object',
+      properties: { schuld: { type: 'string', description: 'Code van de schuld, zoals s1.' } },
+      required: ['schuld'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'notitie',
     description: 'Stel voor een notitie bij een betaling te zetten.',
     input_schema: {
@@ -209,7 +220,7 @@ const potLabel = (p) => `${p.emoji} ${p.name}`;
 
 /**
  * Turn Korda AI's tool calls into a checked proposal.
- * ctx: { alias (p-code → pot id), potten, txAlias (t-code → payment), splitIds, userId }
+ * ctx: { alias (p-code → pot id), potten, txAlias (t-code → payment), splitIds, schuldAlias (s-code → debt id), schulden, userId }
  * Returns { acties: [...], notities: [...] } — notities say what was left out and why.
  */
 export async function maakVoorstel(toolCalls, ctx) {
@@ -514,6 +525,26 @@ export async function maakVoorstel(toolCalls, ctx) {
           nieuwDoel: dNieuw ? code : null,
           bedrag: opnemen ? -bedrag : bedrag,
           omschrijving: `${euro(bedrag)} ${opnemen ? 'opnemen uit' : 'storten in'} ${d.emoji} ${d.name}`,
+        });
+        break;
+      }
+      case 'schuld_betaald': {
+        const code = String(i.schuld ?? '').trim();
+        const id = ctx.schuldAlias?.get(code);
+        const stand = ctx.schulden?.find((x) => x.schuld.id === id);
+        if (!stand) {
+          notities.push(`Schuld ${code || '?'} ken ik niet.`);
+          break;
+        }
+        if (stand.status === 'betaald' || stand.status === 'afgelost' || !(stand.nogTeBetalen > 0)) {
+          notities.push(`De termijn van ${stand.schuld.name} staat deze maand al op betaald.`);
+          break;
+        }
+        acties.push({
+          type: 'schuld_betaald',
+          schuldId: stand.schuld.id,
+          bedrag: stand.nogTeBetalen,
+          omschrijving: `Termijn van ${stand.schuld.name} (${euro(stand.nogTeBetalen)}) voor deze maand op betaald zetten`,
         });
         break;
       }

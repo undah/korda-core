@@ -15,11 +15,14 @@ import { stuurPush } from './webpush.js';
 import { maakInzichten } from './kordaAI.js';
 import { potStatus } from '../../src/features/budget/lib/budget.ts';
 import { dubbeleAfschrijvingen, maandRestant } from '../../src/features/budget/lib/inzicht.ts';
+import { nodigVanaf, schuldStanden } from '../../src/features/budget/lib/schulden.ts';
 
 const q = encodeURIComponent;
 const INDELEN_VANAF = 10;
 const GROTE_UITGAVE = 150;
 const MIJLPALEN = [25, 50, 75, 100];
+/** A transfer made on the due day can take a day to show up: only then is it late. */
+const TE_LAAT_NA = 2;
 
 const euro = (n) => new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(n);
 const euroPrecies = (n) => new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR' }).format(n);
@@ -108,7 +111,7 @@ export async function meldingen(env) {
     const ledenHier = (await db(env, `budget_members?household_id=eq.${q(hh)}&select=user_id`)) ?? [];
     const iedereen = ledenHier.map((m) => m.user_id);
 
-    const [potjes, regels, recent, rekeningen, lasten, doelen, stortingen, afgesloten, huishouden] = await Promise.all([
+    const [potjes, regels, recent, rekeningen, lasten, doelen, stortingen, afgesloten, huishouden, schulden, schuldBetalingen] = await Promise.all([
       db(env, `budget_pots?household_id=eq.${q(hh)}&archived_at=is.null&select=id,name,emoji,monthly_limit,scope,owner_id,kind`),
       // budget_tx_lines: a split payment counts per part, like in the app.
       db(env, `budget_tx_lines?household_id=eq.${q(hh)}&booked_on=gte.${drieTerug}&select=pot_id,amount,booked_on`),
@@ -123,6 +126,9 @@ export async function meldingen(env) {
       db(env, `budget_goal_entries?household_id=eq.${q(hh)}&select=goal_id,amount`).catch(() => []),
       db(env, `budget_month_closes?household_id=eq.${q(hh)}&month=eq.${vorigeVan}&select=month`).catch(() => []),
       db(env, `budget_households?id=eq.${q(hh)}&select=created_at`),
+      // Before budget_schulden.sql has run there are no debts.
+      db(env, `budget_debts?household_id=eq.${q(hh)}&archived_at=is.null&select=*`).catch(() => []),
+      db(env, `budget_debt_payments?household_id=eq.${q(hh)}&select=debt_id,amount,paid_on,id`).catch(() => []),
     ]);
 
     const rek = new Map((rekeningen ?? []).map((r) => [r.id, r]));
@@ -247,6 +253,80 @@ export async function meldingen(env) {
           tekst: 'Die gaat er morgen af.',
           url: '/budget/vaste-lasten',
         });
+      }
+    }
+
+
+    // ── Debts: the evening before an instalment, two days late, and paid off ──
+    const lopend = (schulden ?? []).map((d) => ({
+      ...d,
+      original_amount: Number(d.original_amount),
+      balance: Number(d.balance),
+      monthly_payment: Number(d.monthly_payment),
+      interest_rate: Number(d.interest_rate),
+    }));
+    if (lopend.length) {
+      const vandaag = new Date(Date.UTC(nl.jaar, nl.maand - 1, nl.dag, 12));
+      const schuldTx = (
+        (await db(
+          env,
+          `budget_transactions?household_id=eq.${q(hh)}&booked_on=gte.${nodigVanaf(lopend, vandaag)}&amount=lt.0` +
+            `&select=id,booked_on,amount,counterparty&order=booked_on.desc&limit=10000`,
+        ).catch(() => [])) ?? []
+      ).map((t) => ({ ...t, amount: Number(t.amount) }));
+      const standen = schuldStanden(
+        lopend,
+        schuldTx,
+        (schuldBetalingen ?? []).map((b) => ({ ...b, amount: Number(b.amount) })),
+        vandaag,
+      );
+      const m = `${nl.jaar}-${nl.maand}`;
+      const morgen = new Date(`${nl.datum}T12:00:00Z`);
+      morgen.setUTCDate(morgen.getUTCDate() + 1);
+      const mm = morgen.getUTCMonth() + 1;
+      const zelfdeMaand = mm === nl.maand;
+      const alsVasteLast = (d) =>
+        (lasten ?? []).some((l) => l.counterparty && d.counterparty && (norm(l.counterparty).includes(d.counterparty) || d.counterparty.includes(norm(l.counterparty))));
+      for (const s of standen) {
+        const d = s.schuld;
+        const aan = aanVoorScope(d);
+        if (s.status === 'te_laat' && s.dagen >= TE_LAAT_NA) {
+          kandidaten.push({
+            type: 'schuld_te_laat',
+            aan,
+            sleutel: `schuld:${d.id}:${m}:laat`,
+            titel: `${d.name} is ${s.dagen} dagen te laat`,
+            tekst: `${euroPrecies(s.nogTeBetalen)} stond op de ${s.vervaldag}e en ik heb nog geen betaling gezien. Al betaald? Tik om het af te vinken.`,
+            url: '/budget/schulden',
+          });
+        }
+        if (avond && s.rest > 0.005 && !alsVasteLast(d)) {
+          const dagMorgen = Math.min(d.day_of_month, dagenIn(morgen.getUTCFullYear(), mm));
+          // Next month's instalment counts as paid when something went out in the last few days.
+          const al = zelfdeMaand ? s.status === 'betaald' : s.betalingen.some((b) => b.datum >= isoMin(nl.datum, 3));
+          const bedrag = zelfdeMaand ? s.nogTeBetalen : Math.min(d.monthly_payment, s.rest);
+          if (dagMorgen === morgen.getUTCDate() && !al && bedrag > 0.005) {
+            kandidaten.push({
+              type: 'schuld_morgen',
+              aan,
+              sleutel: `schuld:${d.id}:${morgen.getUTCFullYear()}-${mm}:morgen`,
+              titel: `Morgen: termijn ${d.name} (${euroPrecies(bedrag)})`,
+              tekst: 'Die moet er morgen af.',
+              url: '/budget/schulden',
+            });
+          }
+        }
+        if (s.status === 'afgelost' && d.balance > 0) {
+          const nogOpen = standen.filter((x) => x.status !== 'afgelost').reduce((a, x) => a + x.rest, 0);
+          kandidaten.push({
+            type: 'mijlpaal',
+            aan,
+            sleutel: `schuld:${d.id}:afgelost`,
+            titel: `🎉 ${d.name} is afgelost!`,
+            tekst: nogOpen > 0.005 ? `Die is helemaal weg. Nog ${euro(nogOpen)} aan andere schulden.` : 'Die is helemaal weg, en daarmee ben je schuldenvrij.',
+            url: '/budget/schulden',
+          });
+        }
       }
     }
 

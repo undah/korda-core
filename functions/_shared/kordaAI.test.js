@@ -43,6 +43,7 @@ vi.mock('@anthropic-ai/sdk', () => {
 const { beantwoordStream, bouwGesprek, naFallback } = await import('./kordaAI.js');
 const { verzamelFeiten } = await import('./budgetFeiten.js');
 const { voerZoekUit } = await import('./kordaZoek.js');
+const { maakVoorstel } = await import('./kordaActies.js');
 
 const env = { ANTHROPIC_API_KEY: 'test', SUPABASE_URL: 'https://db.test', SUPABASE_SERVICE_ROLE_KEY: 'geheim' };
 const nbsp = (s) => s.replace(/ /g, ' ');
@@ -80,6 +81,8 @@ const OUDE_PIZZA = tx('tx-oud', '2025-03-14', -23.5, "Domino's Pizza", { descrip
 
 let geschreven;
 let urls;
+/** Debts in the fake database; empty unless a test sets them. */
+let schuldData = { debts: [], tx: [] };
 
 function nepDatabase() {
   return vi.fn(async (url, init = {}) => {
@@ -94,7 +97,10 @@ function nepDatabase() {
     if (pad.startsWith('budget_households')) return json([{ savings_balance: '5000', savings_updated_at: '2026-11-20T10:00:00Z' }]);
     if (pad.startsWith('budget_pots')) return json(POTTEN);
     if (pad.startsWith('budget_tx_lines')) return json(REGELS);
+    if (pad.startsWith('budget_debts')) return json(schuldData.debts);
+    if (pad.startsWith('budget_debt_payments')) return json([]);
     if (pad.startsWith('budget_transactions')) {
+      if (pad.includes('amount=lt.0') && !pad.includes('or=(')) return json(schuldData.tx);
       if (pad.includes('order=booked_on.asc')) return json([{ booked_on: '2025-01-02' }]);
       if (pad.includes('or=(')) return json([OUDE_PIZZA]);
       return json(RECENT);
@@ -136,6 +142,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-12-10T12:00:00Z'));
   geschreven = [];
   urls = [];
+  schuldData = { debts: [], tx: [] };
   sdk.rondes = [];
   sdk.verzoeken = [];
   vi.stubGlobal('fetch', nepDatabase());
@@ -176,6 +183,60 @@ describe('het feitenblad', () => {
     const { txAlias } = await verzamelFeiten(env, 'hh1', 'u1');
     expect(urls.some((u) => u.includes('budget_transactions') && u.includes('offset=1000'))).toBe(true);
     expect(txAlias.size).toBe(1000); // the list itself stays capped at 1000 lines
+  });
+});
+
+describe('schulden', () => {
+  const schuld = (o) => ({
+    household_id: 'hh1',
+    soort: 'regeling',
+    balance_date: '2026-11-30',
+    interest_rate: '0',
+    scope: 'shared',
+    owner_id: null,
+    archived_at: null,
+    ...o,
+  });
+  beforeEach(() => {
+    schuldData = {
+      debts: [
+        schuld({ id: 'bel', name: 'Belastingdienst', counterparty: 'belastingdienst', original_amount: '2000', balance: '1300', monthly_payment: '100', day_of_month: 1 }),
+        schuld({ id: 'tel', name: 'Telefoon', soort: 'krediet', counterparty: 'odido', original_amount: '720', balance: '405', monthly_payment: '45', day_of_month: 15 }),
+        schuld({ id: 'geheim', name: 'Lening van u2', counterparty: 'bank', original_amount: '900', balance: '900', monthly_payment: '90', day_of_month: 20, scope: 'personal', owner_id: 'u2' }),
+        schuld({ id: 'duo', name: 'DUO', original_amount: '4200', balance: '0', monthly_payment: '80', day_of_month: 20, archived_at: '2026-06-01T00:00:00Z' }),
+      ],
+      tx: [tx('txo', '2026-12-08', -45, 'Odido Netherlands')],
+    };
+  });
+
+  it('staan in het feitenblad, met stand, deze maand en wanneer ze weg zijn', async () => {
+    const { tekst, schuldAlias } = await verzamelFeiten(env, 'hh1', 'u1');
+    const t = nbsp(tekst);
+    expect(t).toContain('s1 Belastingdienst (betalingsregeling) · nog € 1.300,00 open van € 2.000,00 (35% afgelost)');
+    expect(t).toContain('deze maand: 9 dagen te laat, nog € 100,00 te betalen (stond op de 1e)');
+    expect(t).toContain('s2 Telefoon (krediet) · nog € 360,00 open');
+    expect(t).toContain('deze maand: termijn betaald');
+    expect(t).toContain('Schuldenvrij zoals nu: december 2027');
+    expect(t).toContain('Afgeloste schulden: DUO (€ 4.200,00).');
+    // Someone else's personal debt stays theirs.
+    expect(t).not.toContain('Lening van u2');
+    expect([...schuldAlias.keys()]).toEqual(['s1', 's2']);
+  });
+
+  it('Korda AI kan een termijn op betaald zetten, maar niet een die al betaald is', async () => {
+    const feiten = await verzamelFeiten(env, 'hh1', 'u1');
+    const { acties, notities } = await maakVoorstel(
+      [
+        { name: 'schuld_betaald', input: { schuld: 's1' } },
+        { name: 'schuld_betaald', input: { schuld: 's2' } },
+        { name: 'schuld_betaald', input: { schuld: 's9' } },
+      ],
+      { ...feiten, userId: 'u1' },
+    );
+    expect(acties).toEqual([
+      expect.objectContaining({ type: 'schuld_betaald', schuldId: 'bel', bedrag: 100 }),
+    ]);
+    expect(notities).toEqual(['De termijn van Telefoon staat deze maand al op betaald.', 'Schuld s9 ken ik niet.']);
   });
 });
 
