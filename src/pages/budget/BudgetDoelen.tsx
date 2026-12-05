@@ -180,7 +180,7 @@ function DoelKaart({
   );
 }
 
-function DoelSheet({
+export function DoelSheet({
   open,
   doel,
   householdId,
@@ -298,7 +298,7 @@ function DoelSheet({
   );
 }
 
-function BoekSheet({
+export function BoekSheet({
   boek,
   householdId,
   onSluit,
@@ -346,7 +346,7 @@ function BoekSheet({
 }
 
 /** How many months of fixed costs your savings would carry you through. */
-function BufferKaart({ householdId, saldo }: { householdId: string; saldo: number | null }) {
+export function BufferKaart({ householdId, saldo }: { householdId: string; saldo: number | null }) {
   const { euro, euroRond } = useBedragen();
   const { data: potjes = [] } = usePotjes(householdId);
   const { data: lasten = [] } = useVasteLasten(householdId);
@@ -436,7 +436,7 @@ function BufferKaart({ householdId, saldo }: { householdId: string; saldo: numbe
 const urenTot = (iso: string) => Math.max(0, Math.ceil((new Date(iso).getTime() - Date.now()) / 3600000));
 
 /** Want something? Park it for 48 hours first; most impulses don't survive the wait. */
-function Wensenlijst({ householdId }: { householdId: string }) {
+export function Wensenlijst({ householdId }: { householdId: string }) {
   const { euro } = useBedragen();
   const { data: wensen = [] } = useWensen(householdId);
   const nieuw = useNieuweWens();

@@ -201,7 +201,7 @@ export default function BudgetMeer() {
 }
 
 /** Notifications and "install as app" are per device, so they aren't stored in the household. */
-function AppInstellingen() {
+export function AppInstellingen() {
   const [aan, setAan] = useState(meldingenAan);
   const { geinstalleerd, ios, kan, installeer } = useInstalleren();
   if (!meldingenOndersteund() && geinstalleerd) return null;

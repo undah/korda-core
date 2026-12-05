@@ -213,7 +213,7 @@ function Tegel({ label, waarde, hint, toon }: { label: string; waarde: string; h
   );
 }
 
-function StatusPil({ stand }: { stand: SchuldStand }) {
+export function StatusPil({ stand }: { stand: SchuldStand }) {
   const { euro } = useBedragen();
   const { status, dagen } = stand;
   const [Icoon, kleur, tekst] =
@@ -389,7 +389,7 @@ function AflospadKaart({ standen, basis }: { standen: SchuldStand[]; basis: Aflo
   );
 }
 
-function SchuldSheet({
+export function SchuldSheet({
   open,
   schuld,
   stand,
