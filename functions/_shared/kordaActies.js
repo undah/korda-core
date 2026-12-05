@@ -536,6 +536,10 @@ export async function maakVoorstel(toolCalls, ctx) {
           notities.push(`Schuld ${code || '?'} ken ik niet.`);
           break;
         }
+        if (stand.status === 'later') {
+          notities.push(`${stand.schuld.name} begint pas op ${stand.start}; deze maand staat er niets open.`);
+          break;
+        }
         if (stand.status === 'betaald' || stand.status === 'afgelost' || !(stand.nogTeBetalen > 0)) {
           notities.push(`De termijn van ${stand.schuld.name} staat deze maand al op betaald.`);
           break;

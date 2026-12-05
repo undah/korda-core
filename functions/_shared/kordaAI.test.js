@@ -223,6 +223,33 @@ describe('schulden', () => {
     expect([...schuldAlias.keys()]).toEqual(['s1', 's2']);
   });
 
+  it('tellen mee in wat er nog komt en wat er vrij is, behalve als ze al een vaste last zijn', async () => {
+    // Paid to the landlord: that's the rent, already a fixed cost.
+    schuldData.debts.push(
+      schuld({ id: 'huur', name: 'Huurachterstand', counterparty: 'woonstichting', original_amount: '600', balance: '600', monthly_payment: '150', day_of_month: 28 }),
+    );
+    const { tekst } = await verzamelFeiten(env, 'hh1', 'u1');
+    const t = nbsp(tekst);
+    // 520 free in Boodschappen, minus the late €100 to the Belastingdienst; Telefoon is paid.
+    expect(t).toContain(
+      'Vrij te besteden: nog € 420,00 in de flexibele potjes (daar is € 100,00 aan aflossingen die er nog van afgaan al vanaf); nog 22 dagen inclusief vandaag, dus ongeveer € 19,09 per dag.',
+    );
+    expect(t).toContain(
+      'Vaste lasten en aflossingen die deze maand nog moeten komen (samen € 1.300,00): Belastingdienst (aflossing schuld) € 100,00 op de 1e, te laat; Huur € 1.200,00 rond de 28e.',
+    );
+  });
+
+  it('een schuld die pas later begint is niet te laat en telt nog niet mee', async () => {
+    schuldData.debts[0] = { ...schuldData.debts[0], first_due_on: '2027-01-01' };
+    const feiten = await verzamelFeiten(env, 'hh1', 'u1');
+    const t = nbsp(feiten.tekst);
+    expect(t).toContain('deze maand: nog niets: de eerste termijn is op 2027-01-01 (over 22 dagen)');
+    expect(t).not.toContain('aflossing schuld');
+    const { acties, notities } = await maakVoorstel([{ name: 'schuld_betaald', input: { schuld: 's1' } }], { ...feiten, userId: 'u1' });
+    expect(acties).toEqual([]);
+    expect(notities).toEqual(['Belastingdienst begint pas op 2027-01-01; deze maand staat er niets open.']);
+  });
+
   it('Korda AI kan een termijn op betaald zetten, maar niet een die al betaald is', async () => {
     const feiten = await verzamelFeiten(env, 'hh1', 'u1');
     const { acties, notities } = await maakVoorstel(

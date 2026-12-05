@@ -211,6 +211,8 @@ export interface BudgetDebt {
   balance_date: string;
   monthly_payment: number;
   day_of_month: number;
+  /** First instalment, when it's still to come: months before it owe nothing. Null: already running. */
+  first_due_on?: string | null;
   /** Percent per year; 0 for a plan without interest. */
   interest_rate: number;
   scope: BudgetScope;

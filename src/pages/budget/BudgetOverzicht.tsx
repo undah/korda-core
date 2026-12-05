@@ -16,7 +16,7 @@ import {
   VerrekenKaart,
   WeekKaart,
 } from "@/features/budget/components/OverzichtKaarten";
-import type { veiligeRuimte } from "@/features/budget/lib/inzicht";
+import { gereserveerdVoor, type veiligeRuimte } from "@/features/budget/lib/inzicht";
 import { huidigeMaand, korteDatum } from "@/features/budget/lib/budget";
 import type { BudgetMonth, BudgetPot } from "@/features/budget/types";
 
@@ -189,7 +189,7 @@ function HeldKaart({
         </p>
         {perDag !== null && gereserveerd > 0 && (
           <p className="mt-1 text-xs text-white/60">
-            {euroRond(gereserveerd)} is al gereserveerd voor vaste lasten die nog komen
+            {euroRond(gereserveerd)} is al gereserveerd voor {gereserveerdVoor(ruimte)} die nog komen
           </p>
         )}
 

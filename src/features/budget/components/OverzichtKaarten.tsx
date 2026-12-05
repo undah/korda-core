@@ -37,7 +37,7 @@ import {
   verdeling,
   verrekenSaldi,
   weekoverzicht,
-  type VasteLastStatus,
+  type Aankomend,
 } from "../lib/inzicht";
 import type { BudgetMonth, BudgetPot, PotGroep, TxMetDelen } from "../types";
 import type { Huishouden } from "../hooks/useBudget";
@@ -45,11 +45,11 @@ import { useBedragen } from "./Bedrag";
 import { Blad } from "./Blad";
 import { Kaart, Knop, foutTekst } from "./ui";
 
-export function KomtEraanKaart({ aankomend }: { aankomend: VasteLastStatus[] }) {
+export function KomtEraanKaart({ aankomend }: { aankomend: Aankomend[] }) {
   const { euro } = useBedragen();
   const maand = huidigeMaand();
   if (aankomend.length === 0) return null;
-  const totaal = aankomend.reduce((s, a) => s + a.last.amount, 0);
+  const totaal = aankomend.reduce((s, a) => s + a.bedrag, 0);
   return (
     <Kaart className="overflow-hidden">
       <Link to="/budget/vaste-lasten" className="flex items-center justify-between gap-3 px-4 pb-1 pt-4 hover:underline">
@@ -60,12 +60,18 @@ export function KomtEraanKaart({ aankomend }: { aankomend: VasteLastStatus[] }) 
       </Link>
       <ul className="px-4 pb-3">
         {aankomend.slice(0, 4).map((a) => (
-          <li key={a.last.id} className="flex items-center justify-between gap-3 py-1.5 text-sm">
-            <span className="min-w-0 truncate">
-              <span className="mr-2 inline-block w-12 text-xs text-kb-ink2">{korteDatum(maand, a.vervaldag)}</span>
-              {a.last.name}
-            </span>
-            <span className="tabular-nums text-kb-ink2">{euro(a.last.amount)}</span>
+          <li key={`${a.soort}:${a.id}`} className="text-sm">
+            {a.soort === "schuld" ? (
+              <Link to="/budget/schulden" className="flex items-center justify-between gap-3 py-1.5 hover:underline">
+                <AankomendRij a={a} maand={maand} />
+                <span className="tabular-nums text-kb-ink2">{euro(a.bedrag)}</span>
+              </Link>
+            ) : (
+              <span className="flex items-center justify-between gap-3 py-1.5">
+                <AankomendRij a={a} maand={maand} />
+                <span className="tabular-nums text-kb-ink2">{euro(a.bedrag)}</span>
+              </span>
+            )}
           </li>
         ))}
         {aankomend.length > 4 && <li className="pt-1 text-xs text-kb-ink2">en nog {aankomend.length - 4}…</li>}
@@ -75,6 +81,33 @@ export function KomtEraanKaart({ aankomend }: { aankomend: VasteLastStatus[] }) 
 }
 
 /** Debts on the overview: what's still due this month, anything late, and the debt-free date. */
+function AankomendRij({ a, maand }: { a: Aankomend; maand: BudgetMonth }) {
+  return (
+    <span className="flex min-w-0 items-center">
+      <span className={`mr-2 inline-block w-12 shrink-0 text-xs ${a.teLaat ? "font-medium text-kb-crit-ink" : "text-kb-ink2"}`}>
+        {a.teLaat ? "te laat" : korteDatum(maand, a.vervaldag)}
+      </span>
+      <span className="truncate">{a.naam}</span>
+      {a.soort === "schuld" && <SchuldLabel kort />}
+    </span>
+  );
+}
+
+/** Marks a debt instalment among fixed costs; `kort`: just the icon, for narrow rows. */
+export function SchuldLabel({ kort = false }: { kort?: boolean }) {
+  return (
+    <span
+      title={kort ? "Aflossing schuld" : undefined}
+      className={`ml-2 inline-flex shrink-0 items-center gap-1 rounded-full bg-kb-accent-soft py-0.5 text-[0.65rem] font-medium text-kb-accent-ink ${
+        kort ? "px-1" : "px-1.5"
+      }`}
+    >
+      <HandCoins className="h-3 w-3" aria-hidden="true" />
+      {kort ? <span className="sr-only">schuld</span> : "Schuld"}
+    </span>
+  );
+}
+
 export function SchuldenKaart({ householdId }: { householdId: string }) {
   const { euroRond } = useBedragen();
   const { actief, standen, plan } = useSchuldOverzicht(householdId);
@@ -82,7 +115,11 @@ export function SchuldenKaart({ householdId }: { householdId: string }) {
   if (actief.length === 0) return null;
   const nog = standen.reduce((s, x) => s + x.nogTeBetalen, 0);
   const teLaat = standen.filter((s) => s.status === "te_laat");
-  const volgende = standen.find((s) => s.status === "binnenkort" || s.status === "gepland" || s.status === "deels");
+  const volgende =
+    standen.find((s) => s.status === "binnenkort" || s.status === "gepland" || s.status === "deels") ??
+    standen.filter((s) => s.status === "later").sort((a, b) => a.dagen - b.dagen)[0];
+  // Only debts that haven't started yet: nothing was due, so nothing is "paid".
+  const lopend = standen.some((s) => s.status !== "later" && s.status !== "afgelost");
   return (
     <Link to="/budget/schulden" className="block rounded-2xl border border-kb-line bg-kb-surface p-4 transition-colors hover:bg-kb-sunk/60">
       <span className="flex items-center justify-between gap-3">
@@ -90,7 +127,7 @@ export function SchuldenKaart({ householdId }: { householdId: string }) {
           <HandCoins className="h-4 w-4 text-kb-accent-ink" /> Schulden
         </span>
         <span className={`whitespace-nowrap text-sm font-medium tabular-nums ${nog > 0.005 ? "text-kb-warn-ink" : "text-kb-good-ink"}`}>
-          {nog > 0.005 ? `nog ${euroRond(nog)}` : "Alles betaald"}
+          {nog > 0.005 ? `nog ${euroRond(nog)}` : lopend ? "Alles betaald" : "Nog niets te betalen"}
         </span>
       </span>
       {teLaat.slice(0, 2).map((s) => (
@@ -100,7 +137,10 @@ export function SchuldenKaart({ householdId }: { householdId: string }) {
       ))}
       {teLaat.length === 0 && volgende && (
         <span className="mt-2 block text-sm text-kb-ink2">
-          Volgende: {volgende.schuld.name} op {korteDatum(maand, volgende.vervaldag)}
+          Volgende: {volgende.schuld.name} op{" "}
+          {volgende.start
+            ? korteDatum(huidigeMaand(new Date(`${volgende.start}T12:00:00`)), Number(volgende.start.slice(8, 10)))
+            : korteDatum(maand, volgende.vervaldag)}
         </span>
       )}
       {plan.eind && (

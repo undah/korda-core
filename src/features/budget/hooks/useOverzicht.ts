@@ -7,7 +7,7 @@ import { komtEraan, vasteLastenDezeMaand, veiligeRuimte, weekoverzicht } from ".
 import { meldEenmalig, weekSleutel } from "../lib/meldingen";
 import type { BudgetMonth } from "../types";
 import { usePotjes, useUitgavenPerPotje, type Huishouden } from "./useBudget";
-import { useMeldingVoorkeuren, useRekeningen, useTransacties, useVasteLasten } from "./useBudgetData";
+import { useMeldingVoorkeuren, useRekeningen, useSchuldOverzicht, useTransacties, useVasteLasten } from "./useBudgetData";
 
 export function useOverzicht(huishouden: Huishouden, maand: BudgetMonth) {
   const hhId = huishouden.household.id;
@@ -22,9 +22,10 @@ export function useOverzicht(huishouden: Huishouden, maand: BudgetMonth) {
   const { data: maandTx = [] } = useTransacties(hhId, maand);
   const { data: recenteTx = [] } = useTransacties(hhId, huidigeMaand(), 2);
   const { data: uit = [] } = useMeldingVoorkeuren();
+  const { standen: schulden } = useSchuldOverzicht(hhId);
   const aankomend = useMemo(
-    () => (ditIsNu ? komtEraan(vasteLastenDezeMaand(lasten, maandTx, maand)) : []),
-    [ditIsNu, lasten, maandTx, maand],
+    () => (ditIsNu ? komtEraan(vasteLastenDezeMaand(lasten, maandTx, maand), schulden) : []),
+    [ditIsNu, lasten, maandTx, maand, schulden],
   );
   const ruimte = useMemo(
     () => veiligeRuimte(potjes, uitgaven, aankomend, maand),

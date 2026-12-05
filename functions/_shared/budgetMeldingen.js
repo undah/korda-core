@@ -15,7 +15,7 @@ import { stuurPush } from './webpush.js';
 import { maakInzichten } from './kordaAI.js';
 import { potStatus } from '../../src/features/budget/lib/budget.ts';
 import { dubbeleAfschrijvingen, maandRestant } from '../../src/features/budget/lib/inzicht.ts';
-import { nodigVanaf, schuldStanden } from '../../src/features/budget/lib/schulden.ts';
+import { alsVasteLast, nodigVanaf, schuldStanden } from '../../src/features/budget/lib/schulden.ts';
 
 const q = encodeURIComponent;
 const INDELEN_VANAF = 10;
@@ -285,8 +285,6 @@ export async function meldingen(env) {
       morgen.setUTCDate(morgen.getUTCDate() + 1);
       const mm = morgen.getUTCMonth() + 1;
       const zelfdeMaand = mm === nl.maand;
-      const alsVasteLast = (d) =>
-        (lasten ?? []).some((l) => l.counterparty && d.counterparty && (norm(l.counterparty).includes(d.counterparty) || d.counterparty.includes(norm(l.counterparty))));
       for (const s of standen) {
         const d = s.schuld;
         const aan = aanVoorScope(d);
@@ -300,12 +298,14 @@ export async function meldingen(env) {
             url: '/budget/schulden',
           });
         }
-        if (avond && s.rest > 0.005 && !alsVasteLast(d)) {
+        if (avond && s.rest > 0.005 && !alsVasteLast(d, lasten ?? [])) {
           const dagMorgen = Math.min(d.day_of_month, dagenIn(morgen.getUTCFullYear(), mm));
           // Next month's instalment counts as paid when something went out in the last few days.
           const al = zelfdeMaand ? s.status === 'betaald' : s.betalingen.some((b) => b.datum >= isoMin(nl.datum, 3));
           const bedrag = zelfdeMaand ? s.nogTeBetalen : Math.min(d.monthly_payment, s.rest);
-          if (dagMorgen === morgen.getUTCDate() && !al && bedrag > 0.005) {
+          // Not before the first instalment.
+          const begonnen = !d.first_due_on || morgen.toISOString().slice(0, 10) >= d.first_due_on;
+          if (dagMorgen === morgen.getUTCDate() && !al && bedrag > 0.005 && begonnen) {
             kandidaten.push({
               type: 'schuld_morgen',
               aan,

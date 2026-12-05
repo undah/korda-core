@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aflosPlan, betalingenPerSchuld, schuldStanden, totalen, type SchuldTx } from "./schulden";
+import { aflosPlan, alsVasteLast, betalingenPerSchuld, schuldStanden, totalen, volgendeTermijn, type SchuldTx } from "./schulden";
 import type { BudgetDebt, BudgetDebtPayment } from "../types";
 
 const NU = new Date(2026, 11, 5); // 5 december 2026
@@ -135,5 +135,67 @@ describe("aflosPlan", () => {
     expect(mnd(aflosPlan([metRente], 0, NU).eind)).toBe("2028-3");
     const [nooit] = schuldStanden([{ ...lening, interest_rate: 90 }], [], [], NU);
     expect(aflosPlan([nooit], 0, NU).eind).toBeNull();
+  });
+});
+
+describe("alsVasteLast", () => {
+  it("matches when either counterparty contains the other, whatever the case", () => {
+    expect(alsVasteLast({ counterparty: "odido" }, [{ counterparty: "Odido Netherlands" }])).toBe(true);
+    expect(alsVasteLast({ counterparty: "belastingdienst toeslagen" }, [{ counterparty: "belastingdienst" }])).toBe(true);
+    expect(alsVasteLast({ counterparty: "odido" }, [{ counterparty: "vesteda" }, { counterparty: null }])).toBe(false);
+    expect(alsVasteLast({ counterparty: null }, [{ counterparty: "odido" }])).toBe(false);
+  });
+});
+
+describe("pot van een schuld", () => {
+  it("is the pot its latest booked bank payment went to", () => {
+    const [stand] = schuldStanden(
+      [belasting],
+      [
+        { ...tx("2026-11-01", -100, "Belastingdienst"), pot_id: "vast" },
+        { ...tx("2026-12-01", -100, "Belastingdienst"), pot_id: null },
+      ],
+      [],
+      NU,
+    );
+    expect(stand.potId).toBe("vast");
+  });
+});
+
+describe("eerste termijn later", () => {
+  // Entered on 5 December, first payment on 1 January: not late, nothing due yet.
+  const hypotheek = schuld({ id: "hyp", name: "Hypotheek", counterparty: "bank", balance: 1277.93, original_amount: 1277.93, monthly_payment: 212.99, day_of_month: 1, balance_date: "2026-12-05", first_due_on: "2027-01-01" });
+
+  it("owes nothing this month and says when it starts", () => {
+    const [s] = schuldStanden([hypotheek], [], [], NU);
+    expect(s).toMatchObject({ status: "later", termijn: 0, nogTeBetalen: 0, start: "2027-01-01", dagen: 27 });
+    expect(totalen([s])).toMatchObject({ termijnen: 0, nogTeBetalen: 0, rest: 1277.93 });
+    expect(volgendeTermijn(s, NU)).toBe("2027-01-01");
+  });
+
+  it("is due as usual from its first month, and on its own day in that month", () => {
+    const [jan] = schuldStanden([hypotheek], [], [], new Date(2027, 0, 3));
+    expect(jan).toMatchObject({ status: "te_laat", termijn: 212.99, start: null });
+    const [halverwege] = schuldStanden([{ ...hypotheek, first_due_on: "2026-12-20" }], [], [], NU);
+    expect(halverwege).toMatchObject({ status: "gepland", vervaldag: 20, nogTeBetalen: 212.99 });
+  });
+
+  it("the payoff plan starts paying in the first month, and the snowball waits for it", () => {
+    const mnd = (m: { year: number; month: number } | null) => (m ? `${m.year}-${m.month}` : null);
+    const standen = schuldStanden([hypotheek], [], [], NU);
+    // Six instalments from January: the last one goes out in June.
+    expect(mnd(aflosPlan(standen, 0, NU).eind)).toBe("2027-6");
+    const februari = schuldStanden([{ ...hypotheek, first_due_on: "2027-02-01" }, telefoon], [], [], NU);
+    const plan = aflosPlan(februari, 100, NU);
+    // January: only Telefoon pays (45 + the 100 extra); the mortgage's 212.99 doesn't go to it.
+    expect(plan.maanden[2].stand[plan.ids.indexOf("tel")]).toBe(405 - 45 - 145);
+    expect(plan.maanden[2].stand[plan.ids.indexOf("hyp")]).toBe(1277.93);
+  });
+
+  it("next instalment: this month's while open, next month's once paid", () => {
+    const [open] = schuldStanden([belasting], [], [], NU);
+    expect(volgendeTermijn(open, NU)).toBe("2026-12-01");
+    const [betaald] = schuldStanden([belasting], [tx("2026-12-01", -100, "belastingdienst")], [], NU);
+    expect(volgendeTermijn(betaald, NU)).toBe("2027-01-01");
   });
 });

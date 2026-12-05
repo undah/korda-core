@@ -15,7 +15,7 @@ import {
   useVerwijderSchuld,
   useZetSchuldWeg,
 } from "@/features/budget/hooks/useBudgetData";
-import { huidigeMaand, korteMaand, parseBedrag } from "@/features/budget/lib/budget";
+import { huidigeMaand, korteDatum, korteMaand, parseBedrag } from "@/features/budget/lib/budget";
 import { inkomenPerMaand } from "@/features/budget/lib/inzicht";
 import {
   SOORTEN,
@@ -25,6 +25,7 @@ import {
   maandenTot,
   soortTitel,
   totalen,
+  volgendeTermijn,
   type AflosPlan,
   type SchuldStand,
 } from "@/features/budget/lib/schulden";
@@ -37,6 +38,8 @@ const EXTRA = [0, 50, 100] as const;
 const maandKort = (m: BudgetMonth) => `${korteMaand(m)} ${m.year}`;
 const maandLang = (m: BudgetMonth) =>
   new Intl.DateTimeFormat("nl-NL", { month: "long", year: "numeric" }).format(new Date(m.year, m.month - 1, 1));
+/** "1 jan." from YYYY-MM-DD. */
+const datumKort = (iso: string) => korteDatum(huidigeMaand(new Date(`${iso}T12:00:00`)), Number(iso.slice(8, 10)));
 const maanden = (n: number) => `${n} ${n === 1 ? "maand" : "maanden"}`;
 
 export default function BudgetSchulden() {
@@ -52,7 +55,9 @@ export default function BudgetSchulden() {
   const tot = totalen(standen);
   const nu = huidigeMaand();
   const teLaat = standen.filter((s) => s.status === "te_laat");
-  const betaaldAantal = standen.filter((s) => s.status === "betaald" || s.status === "afgelost").length;
+  const dezeMaand = standen.filter((s) => s.status !== "later");
+  const eersteStart = standen.map((s) => s.start).filter(Boolean).sort()[0] ?? null;
+  const betaaldAantal = dezeMaand.filter((s) => s.status === "betaald" || s.status === "afgelost").length;
   const standVan = (id: string) => standen.find((s) => s.schuld.id === id);
 
   const meldBetaald = async (s: SchuldStand) => {
@@ -100,9 +105,11 @@ export default function BudgetSchulden() {
                 hint={inkomen > 0 ? `${Math.round((tot.termijnen / inkomen) * 100)}% van je inkomen` : `${euroRond(tot.betaald)} betaald`}
               />
               {tot.nogTeBetalen > 0.005 ? (
-                <Tegel label="Nog te betalen" waarde={euroRond(tot.nogTeBetalen)} toon="warn" hint={`${betaaldAantal} van ${standen.length} betaald`} />
-              ) : (
+                <Tegel label="Nog te betalen" waarde={euroRond(tot.nogTeBetalen)} toon="warn" hint={`${betaaldAantal} van ${dezeMaand.length} betaald`} />
+              ) : dezeMaand.some((s) => s.status !== "afgelost") ? (
                 <Tegel label="Nog te betalen" waarde="Alles betaald" toon="goed" />
+              ) : (
+                <Tegel label="Nog te betalen" waarde="Niets" hint={eersteStart ? `Eerste betaling ${datumKort(eersteStart)}` : undefined} />
               )}
               <Tegel
                 label="Schuldenvrij"
@@ -136,7 +143,7 @@ export default function BudgetSchulden() {
             {standen.length > 0 && (
               <Sectie
                 titel="Deze maand, op vervaldatum"
-                aside={<span className="text-xs text-kb-ink2">{betaaldAantal} van {standen.length} betaald</span>}
+                aside={dezeMaand.length > 0 && <span className="text-xs text-kb-ink2">{betaaldAantal} van {dezeMaand.length} betaald</span>}
               >
                 <Kaart className="divide-y divide-kb-line overflow-hidden">
                   {standen.map((s) => (
@@ -210,7 +217,9 @@ function StatusPil({ stand }: { stand: SchuldStand }) {
   const { euro } = useBedragen();
   const { status, dagen } = stand;
   const [Icoon, kleur, tekst] =
-    status === "afgelost"
+    status === "later" && stand.start
+      ? [CalendarClock, "bg-kb-sunk text-kb-ink2", `Begint ${datumKort(stand.start)}`]
+      : status === "afgelost"
       ? [PartyPopper, "bg-kb-good-ink/10 text-kb-good-ink", "Afgelost"]
       : status === "betaald"
         ? [CircleCheck, "bg-kb-good-ink/10 text-kb-good-ink", "Betaald"]
@@ -232,18 +241,22 @@ function StatusPil({ stand }: { stand: SchuldStand }) {
 
 function SchuldRij({ stand, klaar, maand, onClick }: { stand: SchuldStand; klaar: BudgetMonth | null; maand: BudgetMonth; onClick: () => void }) {
   const { euro } = useBedragen();
-  const { schuld, rest, afgelost, termijn, vervaldag } = stand;
+  const { schuld, rest, afgelost, termijn, vervaldag, start } = stand;
   const pct = Math.round(afgelost * 100);
+  // Not started yet: show the first instalment's date and amount.
+  const opDag = start ? Number(start.slice(8, 10)) : vervaldag;
+  const opMaand = start ? huidigeMaand(new Date(`${start}T12:00:00`)) : maand;
+  const bedrag = start ? schuld.monthly_payment : termijn;
   return (
     <button type="button" onClick={onClick} className="flex w-full gap-3 px-4 py-3.5 text-left transition-colors hover:bg-kb-sunk/60">
       <span className="flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-xl bg-kb-sunk leading-none">
-        <span className="text-base font-semibold">{vervaldag}</span>
-        <span className="mt-0.5 text-[0.62rem] text-kb-ink2">{korteMaand(maand)}</span>
+        <span className="text-base font-semibold">{opDag}</span>
+        <span className="mt-0.5 text-[0.62rem] text-kb-ink2">{korteMaand(opMaand)}</span>
       </span>
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline justify-between gap-3">
           <span className="truncate text-sm font-semibold">{schuld.name}</span>
-          <span className="text-sm font-semibold tabular-nums">{euro(termijn)}</span>
+          <span className="text-sm font-semibold tabular-nums">{euro(bedrag)}</span>
         </span>
         <span className="mt-1 flex items-center justify-between gap-3">
           <StatusPil stand={stand} />
@@ -395,7 +408,8 @@ function SchuldSheet({
   const [open_, setOpen_] = useState("");
   const [origineel, setOrigineel] = useState("");
   const [termijn, setTermijn] = useState("");
-  const [dag, setDag] = useState("1");
+  const [volgende, setVolgende] = useState("");
+  const [volgendeOud, setVolgendeOud] = useState("");
   const [rente, setRente] = useState("");
   const [tegenpartij, setTegenpartij] = useState("");
   const [scope, setScope] = useState<BudgetScope>("shared");
@@ -423,7 +437,9 @@ function SchuldSheet({
     setOpen_(schuld ? komma(restNu) : "");
     setOrigineel(schuld ? komma(schuld.original_amount) : "");
     setTermijn(schuld ? komma(schuld.monthly_payment) : "");
-    setDag(String(schuld?.day_of_month ?? 1));
+    const v = stand ? volgendeTermijn(stand) : "";
+    setVolgende(v);
+    setVolgendeOud(v);
     setRente(schuld?.interest_rate ? komma(schuld.interest_rate) : "");
     setTegenpartij(schuld?.counterparty ?? "");
     setScope(schuld?.scope ?? "shared");
@@ -437,6 +453,8 @@ function SchuldSheet({
     const nieuwOpen = parseBedrag(open_);
     const perMaand = parseBedrag(termijn);
     if (perMaand <= 0) return toast.error("Vul in hoeveel je per maand betaalt");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(volgende)) return toast.error("Vul in wanneer de volgende betaling is");
+    const datumAnders = !schuld || volgende !== volgendeOud;
     // A changed balance starts counting from today; an unchanged one keeps its date.
     const nieuweStand = !schuld || Math.abs(nieuwOpen - restNu) > 0.005;
     try {
@@ -451,7 +469,9 @@ function SchuldSheet({
           balance: nieuweStand ? nieuwOpen : schuld!.balance,
           balance_date: nieuweStand ? dagSleutel(new Date()) : schuld!.balance_date,
           monthly_payment: perMaand,
-          day_of_month: Math.min(31, Math.max(1, Number(dag) || 1)),
+          // The date sets the day of the month; a date in a later month means nothing is due before it.
+          day_of_month: datumAnders ? Number(volgende.slice(8, 10)) : schuld!.day_of_month,
+          ...(datumAnders ? { first_due_on: volgende } : {}),
           interest_rate: Math.min(99, parseBedrag(rente)),
           scope,
         },
@@ -531,8 +551,11 @@ function SchuldSheet({
         </div>
         <div className="grid grid-cols-2 gap-3">
           <Veld label="Per maand (€)" inputMode="decimal" value={termijn} onChange={(e) => setTermijn(e.target.value)} required />
-          <Veld label="Rond de dag" inputMode="numeric" value={dag} onChange={(e) => setDag(e.target.value.replace(/\D/g, ""))} />
+          <Veld label="Volgende betaling" type="date" value={volgende} onChange={(e) => setVolgende(e.target.value)} required />
         </div>
+        <p className="-mt-2 text-xs text-kb-ink2">
+          Daarna elke maand op die dag. Begint de regeling pas later, kies dan de eerste betaling: tot die datum staat er niets open.
+        </p>
         <Veld
           label="Rente (% per jaar)"
           inputMode="decimal"

@@ -1,17 +1,19 @@
 // src/pages/budget/BudgetVasteLasten.tsx — fixed costs and the subscription radar
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { useOutletContext } from "react-router-dom";
+import { Link, useOutletContext } from "react-router-dom";
 import { toast } from "sonner";
 import { CalendarClock, Check, CircleCheck, Plus, Radar, Sparkles, TrendingUp } from "lucide-react";
 import { useBedragen } from "@/features/budget/components/Bedrag";
 import { Blad, PotKiezer, Wissel } from "@/features/budget/components/Blad";
 import type { BudgetOutletContext } from "@/features/budget/components/BudgetLayout";
+import { SchuldLabel } from "@/features/budget/components/OverzichtKaarten";
 import { Kaart, Knop, Pagina, Sectie, Veld, foutTekst } from "@/features/budget/components/ui";
 import { usePotjes } from "@/features/budget/hooks/useBudget";
 import {
   useBewaarVasteLast,
   useMarkeerBekeken,
   useNieuwePrijs,
+  useSchuldOverzicht,
   useTransacties,
   useVasteLasten,
   useVerwijderVasteLast,
@@ -40,7 +42,8 @@ export default function BudgetVasteLasten() {
   const { van } = maandGrenzen(maand);
   const dezeMaandTx = useMemo(() => tx4.filter((t) => t.booked_on >= van), [tx4, van]);
   const statussen = useMemo(() => vasteLastenDezeMaand(lasten, dezeMaandTx, maand), [lasten, dezeMaandTx, maand]);
-  const aankomend = komtEraan(statussen);
+  const { standen: schulden } = useSchuldOverzicht(hhId);
+  const aankomend = komtEraan(statussen, schulden);
   const prijsWijzigingen = statussen.filter((s) => s.nieuwePrijs !== null);
   const herkend = useMemo(() => herkenVasteLasten(tx4, lasten), [tx4, lasten]);
   const abonnementen = lasten.filter((l) => l.is_subscription);
@@ -103,18 +106,36 @@ export default function BudgetVasteLasten() {
         )}
 
         {aankomend.length > 0 && (
-          <Sectie titel="Komt deze maand nog" aside={<span className="text-xs text-kb-ink2">{euro(aankomend.reduce((s, a) => s + a.last.amount, 0))}</span>}>
+          <Sectie titel="Komt deze maand nog" aside={<span className="text-xs text-kb-ink2">{euro(aankomend.reduce((s, a) => s + a.bedrag, 0))}</span>}>
             <Kaart className="divide-y divide-kb-line overflow-hidden">
-              {aankomend.map((a) => (
-                <div key={a.last.id} className="flex items-center gap-3 px-4 py-3">
-                  <span className="flex h-9 w-9 shrink-0 flex-col items-center justify-center rounded-xl bg-kb-sunk leading-none">
-                    <span className="text-sm font-semibold">{a.vervaldag}</span>
-                    <span className="text-[0.58rem] uppercase text-kb-ink2">{MAANDEN[maand.month - 1]}</span>
-                  </span>
-                  <p className="min-w-0 flex-1 truncate text-sm font-medium">{a.last.name}</p>
-                  <p className="text-sm tabular-nums">{euro(a.last.amount)}</p>
-                </div>
-              ))}
+              {aankomend.map((a) => {
+                const rij = (
+                  <>
+                    <span
+                      className={`flex h-9 w-9 shrink-0 flex-col items-center justify-center rounded-xl leading-none ${
+                        a.teLaat ? "bg-kb-crit-soft text-kb-crit-ink" : "bg-kb-sunk"
+                      }`}
+                    >
+                      <span className="text-sm font-semibold">{a.vervaldag}</span>
+                      <span className="text-[0.58rem] uppercase opacity-70">{MAANDEN[maand.month - 1]}</span>
+                    </span>
+                    <p className="flex min-w-0 flex-1 items-center text-sm font-medium">
+                      <span className="truncate">{a.naam}</span>
+                      {a.soort === "schuld" && <SchuldLabel />}
+                    </p>
+                    <p className="text-sm tabular-nums">{euro(a.bedrag)}</p>
+                  </>
+                );
+                return a.soort === "schuld" ? (
+                  <Link key={`schuld:${a.id}`} to="/budget/schulden" className="flex items-center gap-3 px-4 py-3 hover:bg-kb-sunk/60">
+                    {rij}
+                  </Link>
+                ) : (
+                  <div key={`vast:${a.id}`} className="flex items-center gap-3 px-4 py-3">
+                    {rij}
+                  </div>
+                );
+              })}
             </Kaart>
           </Sectie>
         )}

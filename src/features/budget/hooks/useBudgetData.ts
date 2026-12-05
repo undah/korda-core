@@ -561,7 +561,7 @@ export function useSchuldTransacties(householdId: string | undefined, vanaf: str
       ((await ok(
         supabase
           .from("budget_transactions")
-          .select("id, booked_on, amount, counterparty")
+          .select("id, booked_on, amount, counterparty, pot_id")
           .eq("household_id", householdId!)
           .gte("booked_on", vanaf)
           .lt("amount", 0)
@@ -602,6 +602,8 @@ export type SchuldInvoer = {
   balance_date: string;
   monthly_payment: number;
   day_of_month: number;
+  /** Left out: unchanged. */
+  first_due_on?: string | null;
   interest_rate: number;
   scope: BudgetScope;
 };

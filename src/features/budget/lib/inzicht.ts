@@ -1,6 +1,7 @@
 // src/features/budget/lib/inzicht.ts — pure calculations behind the budget features.
 // No React, no Supabase: everything here is testable with plain data.
 import { dagenInMaand, huidigeMaand, isZelfdeMaand, resterendeDagen } from "./budget";
+import { alsVasteLast, type SchuldStand } from "./schulden";
 import type {
   TxSoort,
   PotGroep,
@@ -57,9 +58,54 @@ export function vasteLastenDezeMaand(
   });
 }
 
-/** Still to be paid this month, soonest first. */
-export function komtEraan(statussen: VasteLastStatus[]): VasteLastStatus[] {
-  return statussen.filter((s) => s.dezeMaand && !s.betaald).sort((a, b) => a.vervaldag - b.vervaldag);
+/** One payment still to go out this month: a fixed cost or a debt instalment. */
+export type Aankomend = {
+  soort: "vast" | "schuld";
+  /** The fixed cost's or the debt's id. */
+  id: string;
+  naam: string;
+  /** What's still due: the fixed cost's amount, or what's left of the instalment. */
+  bedrag: number;
+  vervaldag: number;
+  /** The pot it's booked against; for a debt, the pot its payments last went to. */
+  potId: string | null;
+  /** A debt instalment past its due day. */
+  teLaat: boolean;
+};
+
+/**
+ * Still to be paid this month, soonest first: fixed costs not seen yet, and
+ * debt instalments not (fully) paid yet. A debt to the same party as a fixed
+ * cost is that fixed cost, so it's left out.
+ */
+export function komtEraan(statussen: VasteLastStatus[], schulden: SchuldStand[] = []): Aankomend[] {
+  const lasten = statussen.map((s) => s.last);
+  const vast: Aankomend[] = statussen
+    .filter((s) => s.dezeMaand && !s.betaald)
+    .map((s) => ({
+      soort: "vast",
+      id: s.last.id,
+      naam: s.last.name,
+      bedrag: s.last.amount,
+      vervaldag: s.vervaldag,
+      potId: s.last.pot_id,
+      teLaat: false,
+    }));
+  const schuld: Aankomend[] = schulden
+    .filter(
+      (s) =>
+        s.nogTeBetalen > 0.005 && s.status !== "betaald" && s.status !== "afgelost" && !alsVasteLast(s.schuld, lasten),
+    )
+    .map((s) => ({
+      soort: "schuld",
+      id: s.schuld.id,
+      naam: s.schuld.name,
+      bedrag: s.nogTeBetalen,
+      vervaldag: s.vervaldag,
+      potId: s.potId,
+      teLaat: s.status === "te_laat",
+    }));
+  return [...vast, ...schuld].sort((a, b) => a.vervaldag - b.vervaldag);
 }
 
 export const maandBedrag = (l: BudgetRecurring) => (l.cadence === "jaar" ? l.amount / 12 : l.amount);
@@ -120,26 +166,35 @@ export function herkenVasteLasten(transacties: TxMetDelen[], bekend: BudgetRecur
 
 /**
  * What can safely go out per remaining day: the room left in flexible pots,
- * minus fixed costs still due that are booked against flexible pots. Fixed
- * pots are money already spoken for and stay out of it entirely.
+ * minus what still has to go out of it. Fixed pots are money already spoken
+ * for and stay out of it entirely, so a fixed cost is only reserved when it's
+ * booked against a flexible pot. A debt has no pot of its own: its instalment
+ * is reserved unless its payments go to a fixed pot (then that pot covers it).
  */
 export function veiligeRuimte(
   potjes: BudgetPot[],
   uitgaven: Record<string, number>,
-  aankomend: VasteLastStatus[],
+  aankomend: Aankomend[],
   maand: BudgetMonth,
   nu = new Date(),
 ) {
   const flexibel = potjes.filter((p) => p.kind !== "vast");
   const flexIds = new Set(flexibel.map((p) => p.id));
+  const vastIds = new Set(potjes.filter((p) => p.kind === "vast").map((p) => p.id));
   const ruimte = flexibel.reduce((s, p) => s + Math.max(0, p.monthly_limit - (uitgaven[p.id] ?? 0)), 0);
-  const gereserveerd = aankomend
-    .filter((a) => a.last.pot_id && flexIds.has(a.last.pot_id))
-    .reduce((s, a) => s + a.last.amount, 0);
+  const telt = (a: Aankomend) =>
+    a.soort === "vast" ? !!a.potId && flexIds.has(a.potId) : !(a.potId && vastIds.has(a.potId));
+  const lasten = rond(aankomend.filter((a) => a.soort === "vast" && telt(a)).reduce((s, a) => s + a.bedrag, 0));
+  const aflossingen = rond(aankomend.filter((a) => a.soort === "schuld" && telt(a)).reduce((s, a) => s + a.bedrag, 0));
+  const gereserveerd = rond(lasten + aflossingen);
   const vrij = Math.max(0, ruimte - gereserveerd);
   const dagen = resterendeDagen(maand, nu);
-  return { vrij, gereserveerd, dagen, perDag: dagen > 0 ? vrij / dagen : null };
+  return { vrij, gereserveerd, lasten, aflossingen, dagen, perDag: dagen > 0 ? vrij / dagen : null };
 }
+
+/** "vaste lasten", "aflossingen" or both: what a reserved amount is for. */
+export const gereserveerdVoor = (r: { lasten: number; aflossingen: number }) =>
+  r.lasten > 0 && r.aflossingen > 0 ? "vaste lasten en aflossingen" : r.aflossingen > 0 ? "aflossingen" : "vaste lasten";
 
 // ─── limietvoorstel ──────────────────────────────────────────────────────────
 
