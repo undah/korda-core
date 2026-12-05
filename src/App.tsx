@@ -1,10 +1,8 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
-import { AnimatePresence, motion } from "framer-motion";
 
 const SuiteAbout = lazy(() => import("./pages/SuiteAbout"));
 const SuitePricing = lazy(() => import("./pages/SuitePricing"));
@@ -115,20 +113,9 @@ const queryClient = new QueryClient({
   },
 });
 
-const pageVariants = {
-  initial: { opacity: 0, y: 10 },
-  animate: { opacity: 1, y: 0 },
-  exit:    { opacity: 0, y: -10 },
-};
-
-const pageTransition = {
-  duration: 0.18,
-  ease: [0.4, 0, 0.2, 1] as const,
-};
-
 /**
  * Phones get instant page switches: no fade, and the app's frame (header, bottom
- * nav) stays mounted between pages. On a computer the short fade stays.
+ * nav) stays mounted between pages. On a computer the short fade-in stays.
  */
 function useTelefoon() {
   const vraag = "(max-width: 767px)";
@@ -284,27 +271,17 @@ function AnimatedRoutes() {
 
   if (telefoon) return routes;
 
+  // A CSS fade-in, so the animation library stays out of the bundle every page loads.
   return (
-    <AnimatePresence mode="wait">
-      <motion.div
-        key={location.pathname}
-        variants={pageVariants}
-        initial="initial"
-        animate="animate"
-        exit="exit"
-        transition={pageTransition}
-        style={{ minHeight: "100vh" }}
-      >
-        {routes}
-      </motion.div>
-    </AnimatePresence>
+    <div key={location.pathname} className="motion-safe:animate-pagina-in" style={{ minHeight: "100vh" }}>
+      {routes}
+    </div>
   );
 }
 
 const App = () => (
   <QueryClientProvider client={queryClient}>
     <TooltipProvider>
-      <Toaster />
       <Sonner />
       <BrowserRouter>
         <AnimatedRoutes />

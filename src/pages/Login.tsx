@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { toast } from "@/components/ui/use-toast";
+import { toast } from "sonner";
 
 type LocationState = { from?: string };
 
@@ -34,18 +34,13 @@ export default function Login() {
         if (error) throw error;
 
         // Depending on your Supabase email confirmation settings, the user might need to confirm first.
-        toast({
-          title: "Account created",
+        toast.success("Account created", {
           description: "If email confirmations are enabled, check your inbox to confirm your account.",
         });
         navigate(from, { replace: true });
       }
     } catch (err: any) {
-      toast({
-        title: "Auth error",
-        description: err?.message ?? "Something went wrong",
-        variant: "destructive",
-      });
+      toast.error("Auth error", { description: err?.message ?? "Something went wrong" });
     } finally {
       setBusy(false);
     }

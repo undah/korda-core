@@ -27,6 +27,14 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="KordaTracker" />
     <meta name="theme-color" content="#080810" />
+
+    <!-- Fonts load from the page head, in parallel with the app's own CSS and JS
+         (an @import inside the CSS made them wait for that file first).
+         Space Grotesk, JetBrains Mono 600/700 and Anton are used by the tracker's export
+         cards and must be real loaded faces: html-to-image captures a fallback otherwise. -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&family=Anton&display=swap" />
   </head>
 
   <body>

@@ -19,18 +19,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let mounted = true;
 
+    // Supabase hands out a fresh session object on every token refresh and when the
+    // tab regains focus. Keep the old objects while nothing in them changed, so the
+    // screens whose effects depend on `user` don't refetch (and reset) each time.
+    const zet = (nieuw: Session | null) => {
+      setSession((oud) => (oud?.access_token === nieuw?.access_token ? oud : nieuw));
+      const u = nieuw?.user ?? null;
+      setUser((oud) => (oud && u && oud.id === u.id && oud.updated_at === u.updated_at ? oud : u));
+      setLoading(false);
+    };
+
     supabase.auth.getSession().then(({ data, error }) => {
       if (!mounted) return;
       if (error) console.error(error);
-      setSession(data.session ?? null);
-      setUser(data.session?.user ?? null);
-      setLoading(false);
+      zet(data.session ?? null);
     });
 
     const { data: subscription } = supabase.auth.onAuthStateChange((_event, newSession) => {
-      setSession(newSession);
-      setUser(newSession?.user ?? null);
-      setLoading(false);
+      zet(newSession);
     });
 
     return () => {
