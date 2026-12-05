@@ -15,6 +15,7 @@ import type {
 } from "../types";
 import { maakUitnodigingscode, maandGrenzen, verschuifMaand } from "../lib/budget";
 import type { UitgaveRegel } from "../lib/analyse";
+import { allePaginas } from "./paginas";
 
 // numeric columns can arrive as strings; never let "400" + 0 become "4000".
 const num = (v: unknown) => Number(v ?? 0);
@@ -343,15 +344,19 @@ export function useUitgavenRegels(householdId: string | undefined, tot: BudgetMo
     queryKey: ["budget_lines", householdId, van, einde],
     enabled: !!householdId,
     queryFn: async (): Promise<UitgaveRegel[]> => {
-      const { data, error } = await supabase
-        .from("budget_tx_lines")
-        .select("pot_id, amount, booked_on")
-        .eq("household_id", householdId!)
-        .gte("booked_on", van)
-        .lt("booked_on", einde)
-        .not("pot_id", "is", null);
-      if (error) throw error;
-      return (data ?? []).map((t) => ({ pot_id: t.pot_id!, amount: num(t.amount), booked_on: t.booked_on }));
+      const rijen = await allePaginas(() =>
+        supabase
+          .from("budget_tx_lines")
+          .select("pot_id, amount, booked_on, transaction_id")
+          .eq("household_id", householdId!)
+          .gte("booked_on", van)
+          .lt("booked_on", einde)
+          .not("pot_id", "is", null)
+          .order("booked_on")
+          .order("transaction_id")
+          .order("pot_id"),
+      );
+      return rijen.map((t) => ({ pot_id: t.pot_id!, amount: num(t.amount), booked_on: t.booked_on }));
     },
   });
 }

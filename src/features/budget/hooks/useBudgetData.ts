@@ -8,6 +8,7 @@ import { maakUitnodigingscode, maandGrenzen, verschuifMaand } from "../lib/budge
 import { bankFetch, streamFetch, type SyncUitkomst } from "../lib/bankApi";
 import { vanafVorigeMaand, type AIGebruikDag, type AIGebruikRij } from "../lib/aiGebruik";
 import { aflosPlan, dagSleutel, nodigVanaf, schuldStanden, type SchuldTx } from "../lib/schulden";
+import { allePaginas } from "./paginas";
 import type {
   BudgetAccount,
   BudgetDebt,
@@ -58,7 +59,8 @@ export function useTransacties(householdId: string | undefined, maand: BudgetMon
     queryKey: ["budget_tx", householdId, van, tot],
     enabled: !!householdId,
     queryFn: async (): Promise<TxMetDelen[]> => {
-      const rijen = await ok(
+      // Page by page: four months of a busy household is more than one request returns.
+      const rijen = await allePaginas(() =>
         supabase
           .from("budget_transactions")
           .select("*, splits:budget_tx_splits(*), account:budget_accounts(id, owner_id, provider, is_joint, name)")
@@ -66,9 +68,10 @@ export function useTransacties(householdId: string | undefined, maand: BudgetMon
           .gte("booked_on", van)
           .lt("booked_on", tot)
           .order("booked_on", { ascending: false })
-          .order("created_at", { ascending: false }),
+          .order("created_at", { ascending: false })
+          .order("id"),
       );
-      return (rijen ?? []).map((t) => ({
+      return rijen.map((t) => ({
         ...t,
         amount: num(t.amount),
         splits: (t.splits ?? []).map((s: { amount: unknown }) => ({ ...s, amount: num(s.amount) })),

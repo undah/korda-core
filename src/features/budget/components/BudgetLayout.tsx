@@ -117,7 +117,21 @@ function useLaadPaginasVooruit(pc: boolean) {
   useEffect(() => {
     const laad = () =>
       void Promise.all([
-      ...(pc ? [import("../../../pages/budget/pc/BudgetOverzichtPC")] : []),
+      ...(pc
+        ? [
+            import("../../../pages/budget/pc/BudgetAnalysePC"),
+            import("../../../pages/budget/pc/BudgetDoelenPC"),
+            import("../../../pages/budget/pc/BudgetMeerPC"),
+            import("../../../pages/budget/pc/BudgetOverzichtPC"),
+            import("../../../pages/budget/pc/BudgetPotDetailPC"),
+            import("../../../pages/budget/pc/BudgetPotjesPC"),
+            import("../../../pages/budget/pc/BudgetRekeningenPC"),
+            import("../../../pages/budget/pc/BudgetSchuldenPC"),
+            import("../../../pages/budget/pc/BudgetTransactiesPC"),
+            import("../../../pages/budget/pc/BudgetVasteLastenPC"),
+            import("../../../pages/budget/pc/BudgetVerrekenenPC"),
+          ]
+        : []),
       import("../../../pages/budget/BudgetBankTerug"),
       import("../../../pages/budget/BudgetDoelen"),
       import("../../../pages/budget/BudgetHuishoudens"),

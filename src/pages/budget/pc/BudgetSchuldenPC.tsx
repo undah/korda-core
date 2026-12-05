@@ -11,7 +11,7 @@ import { asLabel, mooiMax } from "@/features/budget/lib/grafiek";
 import { Kaart, Knop, foutTekst } from "@/features/budget/components/ui";
 import { useMeldSchuldBetaald, useSchuldOverzicht, useTransacties } from "@/features/budget/hooks/useBudgetData";
 import { sneeuwbalOpties } from "@/features/budget/lib/analysePlannen";
-import { huidigeMaand, korteMaand } from "@/features/budget/lib/budget";
+import { huidigeMaand, korteDatum, korteMaand } from "@/features/budget/lib/budget";
 import { inkomenPerMaand } from "@/features/budget/lib/inzicht";
 import { groeitDoor, maandenTot, soortTitel, totalen, type AflosPlan, type SchuldStand } from "@/features/budget/lib/schulden";
 import type { BudgetDebt, BudgetMonth } from "@/features/budget/types";
@@ -25,6 +25,8 @@ const maandKort = (m: BudgetMonth) => `${korteMaand(m)} ${m.year}`;
 const maandLang = (m: BudgetMonth) =>
   new Intl.DateTimeFormat("nl-NL", { month: "long", year: "numeric" }).format(new Date(m.year, m.month - 1, 1));
 const maanden = (n: number) => `${n} ${n === 1 ? "maand" : "maanden"}`;
+/** "1 jan." from YYYY-MM-DD. */
+const datumKort = (iso: string) => korteDatum(huidigeMaand(new Date(`${iso}T12:00:00`)), Number(iso.slice(8, 10)));
 const procentRente = (r: number) => `${r.toLocaleString("nl-NL", { maximumFractionDigits: 2 })}%`;
 
 export default function BudgetSchuldenPC() {
@@ -40,7 +42,10 @@ export default function BudgetSchuldenPC() {
   const tot = totalen(standen);
   const nu = huidigeMaand();
   const teLaat = standen.filter((s) => s.status === "te_laat");
-  const betaaldAantal = standen.filter((s) => s.status === "betaald" || s.status === "afgelost").length;
+  // A debt whose first payment is in a later month has nothing due yet, so it isn't counted here.
+  const dezeMaand = standen.filter((s) => s.status !== "later");
+  const eersteStart = standen.map((s) => s.start).filter(Boolean).sort()[0] ?? null;
+  const betaaldAantal = dezeMaand.filter((s) => s.status === "betaald" || s.status === "afgelost").length;
   const standVan = (id: string) => standen.find((s) => s.schuld.id === id);
   const open = (schuld?: BudgetDebt) => setSheet({ open: true, schuld });
 
@@ -102,11 +107,11 @@ export default function BudgetSchuldenPC() {
                     toon="warn"
                     onder={
                       <span className="inline-flex items-center gap-1">
-                        <AlertTriangle className="h-3.5 w-3.5" /> {betaaldAantal} van {standen.length} betaald
+                        <AlertTriangle className="h-3.5 w-3.5" /> {betaaldAantal} van {dezeMaand.length} betaald
                       </span>
                     }
                   />
-                ) : (
+                ) : dezeMaand.some((s) => s.status !== "afgelost") ? (
                   <PCTegel
                     label="Nog te betalen"
                     waarde="Alles betaald"
@@ -116,6 +121,12 @@ export default function BudgetSchuldenPC() {
                         <CircleCheck className="h-3.5 w-3.5" /> deze maand klaar
                       </span>
                     }
+                  />
+                ) : (
+                  <PCTegel
+                    label="Nog te betalen"
+                    waarde="Niets"
+                    onder={eersteStart ? `Eerste betaling ${datumKort(eersteStart)}` : undefined}
                   />
                 )}
                 <PCTegel
@@ -150,7 +161,7 @@ export default function BudgetSchuldenPC() {
               {standen.length > 0 && (
                 <Kaart className="overflow-hidden">
                   <div className="px-5 pb-2 pt-4">
-                    <KaartKop titel="Deze maand, op vervaldatum" aside={`${betaaldAantal} van ${standen.length} betaald`} />
+                    <KaartKop titel="Deze maand, op vervaldatum" aside={dezeMaand.length > 0 ? `${betaaldAantal} van ${dezeMaand.length} betaald` : undefined} />
                   </div>
                   <ul>
                     {standen.map((s) => (
@@ -161,8 +172,10 @@ export default function BudgetSchuldenPC() {
                           className="flex w-full items-center gap-3 px-5 py-3 text-left transition-colors hover:bg-kb-sunk/50 focus-visible:bg-kb-sunk/50 focus-visible:outline-none"
                         >
                           <span className="flex h-10 w-10 shrink-0 flex-col items-center justify-center rounded-xl bg-kb-sunk leading-none">
-                            <span className="text-sm font-semibold">{s.vervaldag}</span>
-                            <span className="mt-0.5 text-[0.6rem] text-kb-ink2">{korteMaand(nu)}</span>
+                            <span className="text-sm font-semibold">{s.start ? Number(s.start.slice(8, 10)) : s.vervaldag}</span>
+                            <span className="mt-0.5 text-[0.6rem] text-kb-ink2">
+                              {korteMaand(s.start ? huidigeMaand(new Date(`${s.start}T12:00:00`)) : nu)}
+                            </span>
                           </span>
                           <span className="min-w-0 flex-1">
                             <span className="block truncate text-sm font-semibold">{s.schuld.name}</span>
@@ -171,7 +184,7 @@ export default function BudgetSchuldenPC() {
                             </span>
                           </span>
                           <span className="text-right">
-                            <span className="block text-sm font-semibold tabular-nums">{euro(s.termijn)}</span>
+                            <span className="block text-sm font-semibold tabular-nums">{euro(s.start ? s.schuld.monthly_payment : s.termijn)}</span>
                             {s.betaaldDezeMaand > 0.005 && s.status !== "betaald" && (
                               <span className="block text-xs tabular-nums text-kb-ink2">{euro(s.betaaldDezeMaand)} betaald</span>
                             )}
@@ -471,7 +484,7 @@ function SchuldenTabel({ standen, plan, onOpen }: { standen: SchuldStand[]; plan
                     >
                       <span className="block font-medium">{s.schuld.name}</span>
                       <span className="block text-xs text-kb-ink2">
-                        {soortTitel(s.schuld.soort)} · rond de {s.schuld.day_of_month}e
+                        {soortTitel(s.schuld.soort)} · {s.start ? `vanaf ${datumKort(s.start)}` : `rond de ${s.schuld.day_of_month}e`}
                       </span>
                     </button>
                   </td>

@@ -7,24 +7,9 @@ import { supabase } from "@/lib/supabaseClient";
 import type { UitgaveRegel } from "../lib/analyse";
 import { maandGrenzen, verschuifMaand } from "../lib/budget";
 import type { BudgetMonth, TxMetDelen } from "../types";
+import { allePaginas } from "./paginas";
 
 const num = (v: unknown) => Number(v ?? 0);
-const PAGINA = 1000;
-const MAX_PAGINAS = 30;
-
-/** Every row a query gives, a page at a time. `bouw` must order on something stable. */
-async function allePaginas<T>(
-  bouw: () => { range: (van: number, tot: number) => PromiseLike<{ data: T[] | null; error: unknown }> },
-): Promise<T[]> {
-  const alles: T[] = [];
-  for (let p = 0; p < MAX_PAGINAS; p++) {
-    const { data, error } = await bouw().range(p * PAGINA, (p + 1) * PAGINA - 1);
-    if (error) throw error;
-    alles.push(...(data ?? []));
-    if ((data?.length ?? 0) < PAGINA) break;
-  }
-  return alles;
-}
 
 function grenzen(tot: BudgetMonth, maanden: number) {
   return { van: maandGrenzen(verschuifMaand(tot, -(maanden - 1))).van, einde: maandGrenzen(tot).tot };
@@ -47,7 +32,8 @@ export function useAnalyseRegels(householdId: string | undefined, tot: BudgetMon
           .lt("booked_on", einde)
           .not("pot_id", "is", null)
           .order("booked_on")
-          .order("transaction_id"),
+          .order("transaction_id")
+          .order("pot_id"),
       );
       return rijen.map((t) => ({ pot_id: t.pot_id!, amount: num(t.amount), booked_on: t.booked_on }));
     },

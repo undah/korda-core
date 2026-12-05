@@ -1,7 +1,7 @@
 // src/pages/budget/pc/BudgetPotDetailPC.tsx — one pot on a PC: how this month runs against a
 // normal one, a year of months against the limit, every payment, and who the money goes to.
 import { useMemo, useState, type ReactNode } from "react";
-import { Link, useNavigate, useOutletContext, useParams } from "react-router-dom";
+import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from "react-router-dom";
 import { ChevronLeft, Lightbulb, Lock, Pencil, Receipt, Split } from "lucide-react";
 import { useBedragen } from "@/features/budget/components/Bedrag";
 import type { BudgetOutletContext } from "@/features/budget/components/BudgetLayout";
@@ -39,6 +39,7 @@ import {
   verschuifMaand,
 } from "@/features/budget/lib/budget";
 import { GROEPEN, limietVoorstel, regelVoor } from "@/features/budget/lib/inzicht";
+import { leesMaand } from "@/features/budget/lib/transacties";
 import type { TxMetDelen } from "@/features/budget/types";
 
 const datum = (iso: string) =>
@@ -51,7 +52,9 @@ export default function BudgetPotDetailPC() {
   const { huishouden } = useOutletContext<BudgetOutletContext>();
   const hhId = huishouden.household.id;
   const { euro, euroRond } = useBedragen();
-  const [maand, setMaand] = useState(huidigeMaand);
+  // Analyse links here with ?maand=YYYY-MM to open the month that was clicked.
+  const [params] = useSearchParams();
+  const [maand, setMaand] = useState(() => leesMaand(params.get("maand")) ?? huidigeMaand());
   const [bewerken, setBewerken] = useState(false);
   const [open, setOpen] = useState<TxMetDelen | null>(null);
   const { data: potjes = [], isLoading } = usePotjes(hhId);

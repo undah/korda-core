@@ -2,7 +2,7 @@
 // one goes out and whether it did, every cost per month and per year with its price changes,
 // the coming year month by month, and what the app spotted in your transactions.
 import { useMemo, useState, type ReactNode } from "react";
-import { useOutletContext } from "react-router-dom";
+import { Link, useOutletContext } from "react-router-dom";
 import { toast } from "sonner";
 import {
   AlertTriangle,
@@ -26,6 +26,7 @@ import {
   useBewaarVasteLast,
   useMarkeerBekeken,
   useNieuwePrijs,
+  useSchuldOverzicht,
   useTransacties,
   useVasteLasten,
 } from "@/features/budget/hooks/useBudgetData";
@@ -43,10 +44,13 @@ import { dagenInMaand, huidigeMaand, isZelfdeMaand, korteMaand, maandGrenzen, ma
 import {
   herkenVasteLasten,
   jaarBedrag,
+  komtEraan,
   maandBedrag,
   vasteLastenDezeMaand,
+  type Aankomend,
   type VasteLastStatus,
 } from "@/features/budget/lib/inzicht";
+import { SchuldLabel } from "@/features/budget/components/OverzichtKaarten";
 import type { BudgetRecurring } from "@/features/budget/types";
 import { VasteLastSheet } from "../BudgetVasteLasten";
 
@@ -89,6 +93,12 @@ export default function BudgetVasteLastenPC() {
   const herkend = useMemo(() => herkenVasteLasten(tx4, lasten), [tx4, lasten]);
   const totalen = useMemo(() => vasteLastenTotalen(lasten), [lasten]);
   const prijsNieuw = statussenNu.filter((s) => s.nieuwePrijs !== null);
+  // Debt payments still due this month: not fixed costs, but they go out of the same account.
+  const { standen: schulden } = useSchuldOverzicht(hhId);
+  const schuldenNog = useMemo(
+    () => (ditIsNu ? komtEraan(statussenNu, schulden).filter((a) => a.soort === "schuld") : []),
+    [ditIsNu, statussenNu, schulden],
+  );
   const nakijken = lasten.filter(
     (l) => l.is_subscription && (!l.reviewed_at || Date.now() - new Date(l.reviewed_at).getTime() > HALFJAAR),
   );
@@ -170,6 +180,7 @@ export default function BudgetVasteLastenPC() {
             </div>
 
             <aside className="grid content-start gap-4 lg:grid-cols-2 min-[1640px]:grid-cols-1">
+              {schuldenNog.length > 0 && <SchuldenNogKaart aankomend={schuldenNog} maand={maand} />}
               {prijsNieuw.length > 0 && <PrijsKaart statussen={prijsNieuw} />}
               {herkend.length > 0 && <HerkendKaart householdId={hhId} herkend={herkend} />}
               {nakijken.length > 0 && <RadarKaart lasten={nakijken} onOpzeggen={openen} />}
@@ -199,6 +210,45 @@ export default function BudgetVasteLastenPC() {
         onOpenChange={(open) => setSheet((s) => ({ ...s, open }))}
       />
     </div>
+  );
+}
+
+/** Debt payments still due this month, linking to Schulden. */
+function SchuldenNogKaart({ aankomend, maand }: { aankomend: Aankomend[]; maand: { month: number } }) {
+  const { euro } = useBedragen();
+  return (
+    <Kaart className="overflow-hidden">
+      <div className="flex items-baseline justify-between gap-3 px-5 pb-2 pt-4">
+        <p className="text-sm font-semibold">Ook nog deze maand</p>
+        <p className="text-xs tabular-nums text-kb-ink2">{euro(aankomend.reduce((s, a) => s + a.bedrag, 0))}</p>
+      </div>
+      <ul>
+        {aankomend.map((a) => (
+          <li key={a.id} className="border-t border-kb-sunk">
+            <Link to="/budget/schulden" className="flex items-center gap-3 px-5 py-2.5 hover:bg-kb-sunk/50">
+              <span
+                className={`flex h-9 w-9 shrink-0 flex-col items-center justify-center rounded-xl leading-none ${
+                  a.teLaat ? "bg-kb-crit-soft text-kb-crit-ink" : "bg-kb-sunk"
+                }`}
+              >
+                <span className="text-sm font-semibold">{a.vervaldag}</span>
+                <span className="text-[0.58rem] uppercase opacity-70">{MAANDEN[maand.month - 1]}</span>
+              </span>
+              <span className="flex min-w-0 flex-1 items-center text-sm font-medium">
+                <span className="truncate">{a.naam}</span>
+                <SchuldLabel kort />
+                {a.teLaat && (
+                  <span className="ml-2 inline-flex shrink-0 items-center gap-1 text-xs font-medium text-kb-crit-ink">
+                    <AlertTriangle className="h-3 w-3" aria-hidden="true" /> te laat
+                  </span>
+                )}
+              </span>
+              <span className="text-sm tabular-nums">{euro(a.bedrag)}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </Kaart>
   );
 }
 
