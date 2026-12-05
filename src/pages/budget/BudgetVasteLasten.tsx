@@ -276,7 +276,7 @@ export default function BudgetVasteLasten() {
   );
 }
 
-function VasteLastSheet({
+export function VasteLastSheet({
   open,
   last,
   potjes,
