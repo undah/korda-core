@@ -1,7 +1,7 @@
 // src/features/budget/components/pc/BudgetPCShell.tsx — KordaBudget's frame on a PC.
 // The phone keeps its bottom bar with five tabs and "Meer"; here everything has
 // room in one side menu, grouped by what you came to do.
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { NavLink } from "react-router-dom";
 import {
   ArrowLeftRight,
@@ -11,6 +11,7 @@ import {
   Landmark,
   PiggyBank,
   Repeat,
+  Search,
   Settings,
   Sparkles,
   Target,
@@ -22,6 +23,7 @@ import { nietIngedeeld } from "../../lib/analyse";
 import { huidigeMaand } from "../../lib/budget";
 import { OogKnop } from "../Bedrag";
 import { HuishoudenKiezer } from "../HuishoudenKiezer";
+import { ZoekPalet } from "./ZoekPalet";
 
 type Item = { to: string; label: string; icon: LucideIcon; teller?: number; stip?: boolean };
 
@@ -83,6 +85,19 @@ export function BudgetPCShell({
   const hhId = actief.household.id;
   const { data: dezeMaand = [] } = useTransacties(hhId, huidigeMaand());
   const inTeDelen = nietIngedeeld(dezeMaand).length;
+  const [zoekOpen, setZoekOpen] = useState(false);
+
+  // Ctrl K (⌘K on a Mac) opens the search from anywhere.
+  useEffect(() => {
+    const opToets = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setZoekOpen((o) => !o);
+      }
+    };
+    window.addEventListener("keydown", opToets);
+    return () => window.removeEventListener("keydown", opToets);
+  }, []);
 
   const groepen: Array<{ titel: string; items: Item[] }> = [
     {
@@ -120,6 +135,16 @@ export function BudgetPCShell({
         <div className="mt-5">
           <HuishoudenKiezer huishoudens={huishoudens} actief={actief} onKies={kies} />
         </div>
+        <button
+          type="button"
+          onClick={() => setZoekOpen(true)}
+          aria-keyshortcuts="Control+K"
+          className="mt-3 flex items-center gap-2.5 rounded-xl border border-kb-line bg-kb-bg px-3 py-2 text-sm text-kb-ink2 transition-colors hover:border-kb-line-strong hover:text-kb-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kb-accent"
+        >
+          <Search className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+          <span className="flex-1 text-left">Zoek…</span>
+          <kbd className="rounded border border-kb-line-strong bg-kb-surface px-1.5 font-sans text-[0.68rem] font-medium">Ctrl K</kbd>
+        </button>
         <nav className="mt-5 flex flex-1 flex-col gap-5 overflow-y-auto" aria-label="Hoofdmenu">
           {groepen.map((g) => (
             <div key={g.titel}>
@@ -142,6 +167,12 @@ export function BudgetPCShell({
         </div>
       </aside>
       <main className="min-w-0 flex-1">{children}</main>
+      <ZoekPalet
+        open={zoekOpen}
+        onOpenChange={setZoekOpen}
+        householdId={hhId}
+        paginas={[...groepen.flatMap((g) => g.items), { to: "/budget/meer", label: "Instellingen", icon: Settings }]}
+      />
     </div>
   );
 }
