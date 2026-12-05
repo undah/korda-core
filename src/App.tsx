@@ -72,6 +72,7 @@ const BudgetHuishoudens = lazy(() => import("./pages/budget/BudgetHuishoudens"))
 const BudgetTransacties = lazy(() => import("./pages/budget/BudgetTransacties"));
 const BudgetDoelen = lazy(() => import("./pages/budget/BudgetDoelen"));
 const BudgetVasteLasten = lazy(() => import("./pages/budget/BudgetVasteLasten"));
+const BudgetSchulden = lazy(() => import("./pages/budget/BudgetSchulden"));
 const BudgetVerrekenen = lazy(() => import("./pages/budget/BudgetVerrekenen"));
 const BudgetRekeningen = lazy(() => import("./pages/budget/BudgetRekeningen"));
 const BudgetWeek = lazy(() => import("./pages/budget/BudgetWeek"));
@@ -180,6 +181,7 @@ function AnimatedRoutes() {
               <Route path="/budget/meer"        element={<BudgetMeer />} />
               <Route path="/budget/huishoudens" element={<BudgetHuishoudens />} />
               <Route path="/budget/vaste-lasten" element={<BudgetVasteLasten />} />
+              <Route path="/budget/schulden"    element={<BudgetSchulden />} />
               <Route path="/budget/verrekenen"  element={<BudgetVerrekenen />} />
               <Route path="/budget/rekeningen"  element={<BudgetRekeningen />} />
               <Route path="/budget/week"        element={<BudgetWeek />} />

@@ -197,6 +197,39 @@ export interface BudgetWish {
   created_at: string;
 }
 
+export type SchuldSoort = "regeling" | "lening" | "krediet" | "studieschuld" | "overig";
+
+/** A debt or payment plan (budget_schulden.sql). `balance` is what was owed on `balance_date`. */
+export interface BudgetDebt {
+  id: string;
+  household_id: string;
+  name: string;
+  soort: SchuldSoort;
+  counterparty: string | null;
+  original_amount: number;
+  balance: number;
+  balance_date: string;
+  monthly_payment: number;
+  day_of_month: number;
+  /** Percent per year; 0 for a plan without interest. */
+  interest_rate: number;
+  scope: BudgetScope;
+  owner_id: string | null;
+  archived_at: string | null;
+  created_at: string;
+}
+
+/** An instalment marked as paid by hand. */
+export interface BudgetDebtPayment {
+  id: string;
+  debt_id: string;
+  household_id: string;
+  amount: number;
+  paid_on: string;
+  created_by: string;
+  created_at: string;
+}
+
 /** A calendar month, e.g. { year: 2026, month: 10 } for October 2026 (1-based). */
 /** One of Korda AI's insights (budget_inzichten.items). */
 export interface KordaInzicht {

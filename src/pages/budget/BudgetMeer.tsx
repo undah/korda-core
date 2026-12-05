@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { Link, useNavigate, useOutletContext } from "react-router-dom";
 import { toast } from "sonner";
-import { Bell, BellRing, CalendarClock, ChevronRight, Copy, Gauge, Handshake, Home, Landmark, LogOut, Share2, Smartphone, UserPlus, Users } from "lucide-react";
+import { Bell, BellRing, CalendarClock, ChevronRight, Copy, Gauge, HandCoins, Handshake, Home, Landmark, LogOut, Share2, Smartphone, UserPlus, Users } from "lucide-react";
 import { meldingenAan, meldingenOndersteund, pushOndersteund, useInstalleren, zetMeldingen } from "@/features/budget/lib/meldingen";
 import { useAuth } from "@/auth/AuthProvider";
 import type { BudgetOutletContext } from "@/features/budget/components/BudgetLayout";
@@ -46,6 +46,7 @@ export default function BudgetMeer() {
           {[
             { to: "/budget/rekeningen", icon: Landmark, titel: "Rekeningen", sub: "ING koppelen, gedeeld of privé" },
             { to: "/budget/vaste-lasten", icon: CalendarClock, titel: "Vaste lasten", sub: "Wat terugkomt, abonnementen-radar" },
+            { to: "/budget/schulden", icon: HandCoins, titel: "Schulden", sub: "Leningen en regelingen, wanneer je er vanaf bent" },
             { to: "/budget/verrekenen", icon: Handshake, titel: "Verrekenen", sub: "Wie betaalde wat voor het huishouden" },
             {
               to: "/budget/huishoudens",

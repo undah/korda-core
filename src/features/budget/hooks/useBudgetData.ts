@@ -1,13 +1,17 @@
 // src/features/budget/hooks/useBudgetData.ts — data for transactions, rules, fixed costs,
 // goals, month close, settling up and the wish list.
+import { useMemo } from "react";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { supabase } from "@/lib/supabaseClient";
 import { useAuth } from "@/auth/AuthProvider";
 import { maakUitnodigingscode, maandGrenzen, verschuifMaand } from "../lib/budget";
 import { bankFetch, streamFetch, type SyncUitkomst } from "../lib/bankApi";
 import { vanafVorigeMaand, type AIGebruikDag, type AIGebruikRij } from "../lib/aiGebruik";
+import { aflosPlan, dagSleutel, nodigVanaf, schuldStanden, type SchuldTx } from "../lib/schulden";
 import type {
   BudgetAccount,
+  BudgetDebt,
+  BudgetDebtPayment,
   BudgetGoal,
   BudgetGoalEntry,
   BudgetMonth,
@@ -19,6 +23,7 @@ import type {
   BudgetWish,
   KordaInzichten,
   PotGroep,
+  SchuldSoort,
   TxMetDelen,
   TxSoort,
 } from "../types";
@@ -497,6 +502,144 @@ export function useMarkeerBekeken() {
 export function useVerwijderVasteLast() {
   return useSchrijf(async (id: string) => {
     await ok(supabase.from("budget_recurring").delete().eq("id", id));
+  });
+}
+
+// ─── schulden ────────────────────────────────────────────────────────────────
+
+export function useSchulden(householdId: string | undefined) {
+  return useQuery({
+    queryKey: ["budget_debts", householdId],
+    enabled: !!householdId,
+    queryFn: async (): Promise<BudgetDebt[]> =>
+      ((await ok(
+        supabase.from("budget_debts").select("*").eq("household_id", householdId!).order("created_at"),
+      )) ?? []).map((d) => ({
+        ...d,
+        original_amount: num(d.original_amount),
+        balance: num(d.balance),
+        monthly_payment: num(d.monthly_payment),
+        interest_rate: num(d.interest_rate),
+      })),
+  });
+}
+
+export function useSchuldBetalingen(householdId: string | undefined) {
+  return useQuery({
+    queryKey: ["budget_debt_payments", householdId],
+    enabled: !!householdId,
+    queryFn: async (): Promise<BudgetDebtPayment[]> =>
+      ((await ok(
+        supabase.from("budget_debt_payments").select("*").eq("household_id", householdId!).order("paid_on"),
+      )) ?? []).map((b) => ({ ...b, amount: num(b.amount) })),
+  });
+}
+
+/**
+ * Outgoing transactions to any debt's counterparty since `vanaf`. Only the
+ * columns the sums need, so a balance from a year ago stays a light query.
+ */
+export function useSchuldTransacties(householdId: string | undefined, vanaf: string, tegenpartijen: string[]) {
+  // Letters, digits and spaces only: anything else would break the filter; _ matches any one character.
+  const patronen = [...new Set(tegenpartijen.map((t) => t.replace(/[^\p{L}\p{N} ]/gu, "_")).filter(Boolean))].sort();
+  return useQuery({
+    queryKey: ["budget_debt_tx", householdId, vanaf, patronen.join("|")],
+    enabled: !!householdId && patronen.length > 0,
+    queryFn: async (): Promise<SchuldTx[]> =>
+      ((await ok(
+        supabase
+          .from("budget_transactions")
+          .select("id, booked_on, amount, counterparty")
+          .eq("household_id", householdId!)
+          .gte("booked_on", vanaf)
+          .lt("amount", 0)
+          .or(patronen.map((p) => `counterparty.ilike.*${p}*`).join(",")),
+      )) ?? []).map((t) => ({ ...t, amount: num(t.amount) })),
+  });
+}
+
+/** Everything the debt screens show: where each debt stands and the payoff plan as it is now. */
+export function useSchuldOverzicht(householdId: string | undefined) {
+  const { data: schulden = [], isLoading } = useSchulden(householdId);
+  const { data: handmatig = [] } = useSchuldBetalingen(householdId);
+  const actief = useMemo(() => schulden.filter((s) => !s.archived_at), [schulden]);
+  const { data: transacties = [] } = useSchuldTransacties(
+    householdId,
+    nodigVanaf(actief),
+    actief.map((s) => s.counterparty ?? "").filter(Boolean),
+  );
+  return useMemo(() => {
+    const standen = schuldStanden(actief, transacties, handmatig);
+    return {
+      isLoading,
+      schulden,
+      actief,
+      afgelost: schulden.filter((s) => s.archived_at),
+      standen,
+      plan: aflosPlan(standen),
+    };
+  }, [isLoading, schulden, actief, transacties, handmatig]);
+}
+
+export type SchuldInvoer = {
+  name: string;
+  soort: SchuldSoort;
+  counterparty: string;
+  original_amount: number;
+  balance: number;
+  balance_date: string;
+  monthly_payment: number;
+  day_of_month: number;
+  interest_rate: number;
+  scope: BudgetScope;
+};
+
+export function useBewaarSchuld() {
+  const { user } = useAuth();
+  return useSchrijf(async (p: { householdId: string; id?: string; invoer: SchuldInvoer }) => {
+    const rij = {
+      ...p.invoer,
+      name: p.invoer.name.trim(),
+      counterparty: normaliseerTegenpartij(p.invoer.counterparty) || null,
+      original_amount: Math.max(p.invoer.original_amount, p.invoer.balance),
+      owner_id: p.invoer.scope === "personal" ? user!.id : null,
+    };
+    await ok(
+      p.id
+        ? supabase.from("budget_debts").update(rij).eq("id", p.id)
+        : supabase.from("budget_debts").insert({ ...rij, household_id: p.householdId }),
+    );
+  });
+}
+
+/** "Al betaald": this month's instalment went out from somewhere KordaBudget can't see. */
+export function useMeldSchuldBetaald() {
+  return useSchrijf(async (p: { schuld: BudgetDebt; bedrag: number }) => {
+    await ok(
+      supabase.from("budget_debt_payments").insert({
+        debt_id: p.schuld.id,
+        household_id: p.schuld.household_id,
+        amount: Math.round(p.bedrag * 100) / 100,
+        paid_on: dagSleutel(new Date()),
+      }),
+    );
+  });
+}
+
+export function useZetSchuldWeg() {
+  return useSchrijf(async (p: { id: string; weg: boolean }) => {
+    await ok(
+      supabase
+        .from("budget_debts")
+        .update({ archived_at: p.weg ? new Date().toISOString() : null })
+        .eq("id", p.id),
+    );
+  });
+}
+
+export function useVerwijderSchuld() {
+  return useSchrijf(async (id: string) => {
+    await ok(supabase.from("budget_debts").delete().eq("id", id));
   });
 }
 

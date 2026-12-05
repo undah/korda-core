@@ -12,6 +12,7 @@ import {
   DubbelKaart,
   KomtEraanKaart,
   MaandAfsluiting,
+  SchuldenKaart,
   VerdelingKaart,
   VerrekenKaart,
   WeekKaart,
@@ -176,6 +177,7 @@ export default function BudgetOverzicht() {
 
         <aside className="space-y-4 lg:sticky lg:top-10">
           <KomtEraanKaart aankomend={aankomend} />
+          <SchuldenKaart householdId={hhId} />
           <WeekKaart transacties={recenteTx} potjes={potjes} />
           <Kaart className="p-5">
             <div className="flex items-center justify-between">

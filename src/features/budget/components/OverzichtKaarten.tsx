@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   ChevronRight,
   CopyX,
+  HandCoins,
   Handshake,
   Lightbulb,
   TrendingDown,
@@ -20,11 +21,12 @@ import {
   useAfsluitingen,
   useDoelen,
   useGedeeldBetaald,
+  useSchuldOverzicht,
   useSluitMaandAf,
   useTransacties,
   useVerrekeningen,
 } from "../hooks/useBudgetData";
-import { huidigeMaand, isZelfdeMaand, korteDatum, maandGrenzen, maandNaam, verschuifMaand } from "../lib/budget";
+import { huidigeMaand, isZelfdeMaand, korteDatum, korteMaand, maandGrenzen, maandNaam, verschuifMaand } from "../lib/budget";
 import {
   GROEPEN,
   dubbeleAfschrijvingen,
@@ -69,6 +71,44 @@ export function KomtEraanKaart({ aankomend }: { aankomend: VasteLastStatus[] }) 
         {aankomend.length > 4 && <li className="pt-1 text-xs text-kb-ink2">en nog {aankomend.length - 4}…</li>}
       </ul>
     </Kaart>
+  );
+}
+
+/** Debts on the overview: what's still due this month, anything late, and the debt-free date. */
+export function SchuldenKaart({ householdId }: { householdId: string }) {
+  const { euroRond } = useBedragen();
+  const { actief, standen, plan } = useSchuldOverzicht(householdId);
+  const maand = huidigeMaand();
+  if (actief.length === 0) return null;
+  const nog = standen.reduce((s, x) => s + x.nogTeBetalen, 0);
+  const teLaat = standen.filter((s) => s.status === "te_laat");
+  const volgende = standen.find((s) => s.status === "binnenkort" || s.status === "gepland" || s.status === "deels");
+  return (
+    <Link to="/budget/schulden" className="block rounded-2xl border border-kb-line bg-kb-surface p-4 transition-colors hover:bg-kb-sunk/60">
+      <span className="flex items-center justify-between gap-3">
+        <span className="flex items-center gap-2 text-sm font-semibold">
+          <HandCoins className="h-4 w-4 text-kb-accent-ink" /> Schulden
+        </span>
+        <span className={`whitespace-nowrap text-sm font-medium tabular-nums ${nog > 0.005 ? "text-kb-warn-ink" : "text-kb-good-ink"}`}>
+          {nog > 0.005 ? `nog ${euroRond(nog)}` : "Alles betaald"}
+        </span>
+      </span>
+      {teLaat.slice(0, 2).map((s) => (
+        <span key={s.schuld.id} className="mt-2 flex items-center gap-1.5 text-sm font-medium text-kb-crit-ink">
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0" /> {s.schuld.name} is {s.dagen === 1 ? "1 dag" : `${s.dagen} dagen`} te laat
+        </span>
+      ))}
+      {teLaat.length === 0 && volgende && (
+        <span className="mt-2 block text-sm text-kb-ink2">
+          Volgende: {volgende.schuld.name} op {korteDatum(maand, volgende.vervaldag)}
+        </span>
+      )}
+      {plan.eind && (
+        <span className="mt-1 block text-xs text-kb-ink2">
+          Schuldenvrij in {korteMaand(plan.eind)} {plan.eind.year}
+        </span>
+      )}
+    </Link>
   );
 }
 
