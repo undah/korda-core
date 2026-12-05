@@ -67,12 +67,15 @@ const BudgetLayout = lazy(() => import("./features/budget/components/BudgetLayou
 const BudgetOverzicht = lazy(() => import("./pages/budget/BudgetOverzicht"));
 const BudgetOverzichtPC = lazy(() => import("./pages/budget/pc/BudgetOverzichtPC"));
 const BudgetPotjes = lazy(() => import("./pages/budget/BudgetPotjes"));
+const BudgetPotjesPC = lazy(() => import("./pages/budget/pc/BudgetPotjesPC"));
 const BudgetMeer = lazy(() => import("./pages/budget/BudgetMeer"));
 const BudgetPotDetail = lazy(() => import("./pages/budget/BudgetPotDetail"));
+const BudgetPotDetailPC = lazy(() => import("./pages/budget/pc/BudgetPotDetailPC"));
 const BudgetHuishoudens = lazy(() => import("./pages/budget/BudgetHuishoudens"));
 const BudgetTransacties = lazy(() => import("./pages/budget/BudgetTransacties"));
 const BudgetDoelen = lazy(() => import("./pages/budget/BudgetDoelen"));
 const BudgetVasteLasten = lazy(() => import("./pages/budget/BudgetVasteLasten"));
+const BudgetVasteLastenPC = lazy(() => import("./pages/budget/pc/BudgetVasteLastenPC"));
 const BudgetSchulden = lazy(() => import("./pages/budget/BudgetSchulden"));
 const BudgetVerrekenen = lazy(() => import("./pages/budget/BudgetVerrekenen"));
 const BudgetRekeningen = lazy(() => import("./pages/budget/BudgetRekeningen"));
@@ -176,13 +179,13 @@ function AnimatedRoutes() {
           <Route element={<ProtectedRoute loginPath="/budget/login" />}>
             <Route element={<BudgetLayout />}>
               <Route path="/budget/overzicht"   element={<PerScherm telefoon={<BudgetOverzicht />} pc={<BudgetOverzichtPC />} />} />
-              <Route path="/budget/potjes"      element={<BudgetPotjes />} />
-              <Route path="/budget/potjes/:potId" element={<BudgetPotDetail />} />
+              <Route path="/budget/potjes"      element={<PerScherm telefoon={<BudgetPotjes />} pc={<BudgetPotjesPC />} />} />
+              <Route path="/budget/potjes/:potId" element={<PerScherm telefoon={<BudgetPotDetail />} pc={<BudgetPotDetailPC />} />} />
               <Route path="/budget/transacties" element={<BudgetTransacties />} />
               <Route path="/budget/doelen"      element={<BudgetDoelen />} />
               <Route path="/budget/meer"        element={<BudgetMeer />} />
               <Route path="/budget/huishoudens" element={<BudgetHuishoudens />} />
-              <Route path="/budget/vaste-lasten" element={<BudgetVasteLasten />} />
+              <Route path="/budget/vaste-lasten" element={<PerScherm telefoon={<BudgetVasteLasten />} pc={<BudgetVasteLastenPC />} />} />
               <Route path="/budget/schulden"    element={<BudgetSchulden />} />
               <Route path="/budget/verrekenen"  element={<BudgetVerrekenen />} />
               <Route path="/budget/rekeningen"  element={<BudgetRekeningen />} />

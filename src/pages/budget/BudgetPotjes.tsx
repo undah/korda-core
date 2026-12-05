@@ -93,7 +93,7 @@ export default function BudgetPotjes() {
 }
 
 /** Empty household: pick a set of common pots in one go instead of building them one by one. */
-function Startpakket({ householdId }: { householdId: string }) {
+export function Startpakket({ householdId }: { householdId: string }) {
   const [gekozen, setGekozen] = useState<Set<string>>(
     () => new Set(VOORGESTELDE_POTJES.slice(0, 5).map((p) => p.name)),
   );
