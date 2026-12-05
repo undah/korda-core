@@ -71,6 +71,7 @@ const BudgetMeer = lazy(() => import("./pages/budget/BudgetMeer"));
 const BudgetPotDetail = lazy(() => import("./pages/budget/BudgetPotDetail"));
 const BudgetHuishoudens = lazy(() => import("./pages/budget/BudgetHuishoudens"));
 const BudgetTransacties = lazy(() => import("./pages/budget/BudgetTransacties"));
+const BudgetTransactiesPC = lazy(() => import("./pages/budget/pc/BudgetTransactiesPC"));
 const BudgetDoelen = lazy(() => import("./pages/budget/BudgetDoelen"));
 const BudgetVasteLasten = lazy(() => import("./pages/budget/BudgetVasteLasten"));
 const BudgetSchulden = lazy(() => import("./pages/budget/BudgetSchulden"));
@@ -178,7 +179,7 @@ function AnimatedRoutes() {
               <Route path="/budget/overzicht"   element={<PerScherm telefoon={<BudgetOverzicht />} pc={<BudgetOverzichtPC />} />} />
               <Route path="/budget/potjes"      element={<BudgetPotjes />} />
               <Route path="/budget/potjes/:potId" element={<BudgetPotDetail />} />
-              <Route path="/budget/transacties" element={<BudgetTransacties />} />
+              <Route path="/budget/transacties" element={<PerScherm telefoon={<BudgetTransacties />} pc={<BudgetTransactiesPC />} />} />
               <Route path="/budget/doelen"      element={<BudgetDoelen />} />
               <Route path="/budget/meer"        element={<BudgetMeer />} />
               <Route path="/budget/huishoudens" element={<BudgetHuishoudens />} />
