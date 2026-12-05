@@ -24,7 +24,10 @@ import { maakVoorstellen } from '../../_shared/budgetAI.js';
 import { meldingen } from '../../_shared/budgetMeldingen.js';
 
 const q = encodeURIComponent;
-const OUD_NA_UREN = 5;
+// Below the shortest gap between runs (4h, 15:00 → 19:00 UTC), so every run
+// syncs what the app hasn't. At 5h the 10:00 run missed the 05:00 sync by
+// seconds and the 19:00 run never ran at all: two syncs a day instead of four.
+const OUD_NA_UREN = 3;
 const PER_AANROEP = 3;
 
 export async function onRequestPost({ request, env }) {
