@@ -16,6 +16,7 @@ import { potStatus } from '../../src/features/budget/lib/budget.ts';
 import {
   bufferMaanden,
   dubbeleAfschrijvingen,
+  gereserveerdVoor,
   inkomenPerMaand,
   komtEraan,
   vasteLastenDezeMaand,
@@ -257,7 +258,32 @@ export async function verzamelFeiten(env, householdId, userId = null) {
   const dezeMaandVanaf = `${dezeMaand}-01`;
   const nogIndelen = txs.filter((t) => !t.pot_id && !t.soort && t.booked_on >= dezeMaandVanaf).length;
 
-  // What's still free this month, the fixed costs still to come, and the buffer behind it.
+  // Debts: where each stands this month, and when they're gone (as now, and with a bit extra).
+  const schulden = (schuldRijen ?? []).filter(zichtbaar).map(schuldGetallen);
+  const lopend = schulden.filter((d) => !d.archived_at);
+  const vandaagDatum = new Date(Date.UTC(jaar, maand - 1, dag, 12));
+  let schuldTx = [];
+  if (lopend.length) {
+    schuldTx = (
+      await alleRijen(
+        env,
+        `budget_transactions?${hh}&booked_on=gte.${nodigVanaf(lopend, vandaagDatum)}&amount=lt.0&select=id,account_id,booked_on,amount,counterparty,pot_id&order=booked_on.desc,id`,
+        { max: 10000 },
+      )
+    )
+      .filter(eigenRekening)
+      .map((t) => ({ ...t, amount: Number(t.amount) }));
+  }
+  const schuldStand = schuldStanden(
+    lopend,
+    schuldTx,
+    (schuldBetalingen ?? []).map((b) => ({ ...b, amount: Number(b.amount) })),
+    vandaagDatum,
+  );
+  const schuldAlias = new Map(schuldStand.map((s, i) => [`s${i + 1}`, s.schuld.id]));
+  const schuldRegels = schuldenTekst(schuldStand, schulden.filter((d) => d.archived_at), vandaagDatum);
+
+  // What's still free this month, the fixed costs and instalments still to come, and the buffer behind it.
   const lastenInZicht = (lasten ?? []).filter(zichtbaar).map((l) => ({
     ...l,
     amount: Number(l.amount),
@@ -265,7 +291,10 @@ export async function verzamelFeiten(env, householdId, userId = null) {
   }));
   const maandObj = { year: jaar, month: maand };
   const potjesGetal = pots.map((p) => ({ ...p, monthly_limit: Number(p.monthly_limit) }));
-  const aankomend = komtEraan(vasteLastenDezeMaand(lastenInZicht, txs.filter((t) => t.booked_on >= dezeMaandVanaf), maandObj));
+  const aankomend = komtEraan(
+    vasteLastenDezeMaand(lastenInZicht, txs.filter((t) => t.booked_on >= dezeMaandVanaf), maandObj),
+    schuldStand,
+  );
   const ruimte = veiligeRuimte(
     potjesGetal,
     Object.fromEntries(pots.map((p) => [p.id, uit(p.id, dezeMaand)])),
@@ -276,14 +305,19 @@ export async function verzamelFeiten(env, householdId, userId = null) {
   const heeftFlexibel = potjesGetal.some((p) => p.kind !== 'vast' && p.monthly_limit > 0);
   const ruimteRegel = heeftFlexibel
     ? `Vrij te besteden: nog ${euro(ruimte.vrij)} in de flexibele potjes${
-        ruimte.gereserveerd > 0 ? ` (daar is ${euro(ruimte.gereserveerd)} aan vaste lasten die er nog van afgaan al vanaf)` : ''
+        ruimte.gereserveerd > 0 ? ` (daar is ${euro(ruimte.gereserveerd)} aan ${gereserveerdVoor(ruimte)} die er nog van afgaan al vanaf)` : ''
       }; nog ${ruimte.dagen} ${ruimte.dagen === 1 ? 'dag' : 'dagen'} inclusief vandaag, dus ongeveer ${euro(ruimte.perDag ?? 0)} per dag.`
     : null;
-  const aankomendTotaal = aankomend.reduce((s, a) => s + a.last.amount, 0);
+  const aankomendTotaal = aankomend.reduce((s, a) => s + a.bedrag, 0);
+  const metSchuld = aankomend.some((a) => a.soort === 'schuld');
   const aankomendRegel = aankomend.length
-    ? `Vaste lasten die deze maand nog moeten komen (samen ${euro(aankomendTotaal)}): ${aankomend
+    ? `${metSchuld ? 'Vaste lasten en aflossingen' : 'Vaste lasten'} die deze maand nog moeten komen (samen ${euro(aankomendTotaal)}): ${aankomend
         .slice(0, 12)
-        .map((a) => `${a.last.name} ${euro(a.last.amount)} rond de ${a.vervaldag}e`)
+        .map((a) =>
+          a.soort === 'schuld'
+            ? `${a.naam} (aflossing schuld) ${euro(a.bedrag)} ${a.teLaat ? `op de ${a.vervaldag}e, te laat` : `rond de ${a.vervaldag}e`}`
+            : `${a.naam} ${euro(a.bedrag)} rond de ${a.vervaldag}e`,
+        )
         .join('; ')}${aankomend.length > 12 ? `; en ${aankomend.length - 12} meer` : ''}.`
     : null;
 
@@ -363,30 +397,6 @@ export async function verzamelFeiten(env, householdId, userId = null) {
     );
 
 
-  // Debts: where each stands this month, and when they're gone (as now, and with a bit extra).
-  const schulden = (schuldRijen ?? []).filter(zichtbaar).map(schuldGetallen);
-  const lopend = schulden.filter((d) => !d.archived_at);
-  const vandaagDatum = new Date(Date.UTC(jaar, maand - 1, dag, 12));
-  let schuldTx = [];
-  if (lopend.length) {
-    schuldTx = (
-      await alleRijen(
-        env,
-        `budget_transactions?${hh}&booked_on=gte.${nodigVanaf(lopend, vandaagDatum)}&amount=lt.0&select=id,account_id,booked_on,amount,counterparty&order=booked_on.desc,id`,
-        { max: 10000 },
-      )
-    )
-      .filter(eigenRekening)
-      .map((t) => ({ ...t, amount: Number(t.amount) }));
-  }
-  const schuldStand = schuldStanden(
-    lopend,
-    schuldTx,
-    (schuldBetalingen ?? []).map((b) => ({ ...b, amount: Number(b.amount) })),
-    vandaagDatum,
-  );
-  const schuldAlias = new Map(schuldStand.map((s, i) => [`s${i + 1}`, s.schuld.id]));
-  const schuldRegels = schuldenTekst(schuldStand, schulden.filter((d) => d.archived_at), vandaagDatum);
 
   const tekst = [
     `Vandaag: ${weekdag} ${vandaag} (dag ${dag} van ${dagenInMaand}, ${Math.round(voortgang * 100)}% van de maand).`,

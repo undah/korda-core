@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  gereserveerdVoor,
   herkenVasteLasten,
   komtEraan,
   limietVoorstel,
@@ -15,7 +16,8 @@ import {
   weekoverzicht,
 } from "./inzicht";
 import { opDatum } from "./budget";
-import type { BudgetMember, BudgetPot, BudgetRecurring, BudgetSettlement, TxMetDelen } from "../types";
+import { schuldStanden } from "./schulden";
+import type { BudgetDebt, BudgetMember, BudgetPot, BudgetRecurring, BudgetSettlement, TxMetDelen } from "../types";
 
 const tx = (o: Partial<TxMetDelen>): TxMetDelen => ({
   id: Math.random().toString(36),
@@ -323,5 +325,83 @@ describe("voorstelVoor", () => {
     expect(voorstelVoor(tx({ counterparty: "Kapper", ai_pot_id: "privé", ai_zeker: 0.9 }), regels, zichtbaar)).toBeNull();
     expect(voorstelVoor(tx({ counterparty: "Werk", amount: 500, ai_soort: "inkomen", ai_zeker: 0.9 }), regels, zichtbaar)?.soort).toBe("inkomen");
     expect(voorstelVoor(tx({ counterparty: "Werk", amount: -5, ai_soort: "inkomen", ai_zeker: 0.9 }), regels, zichtbaar)).toBeNull();
+  });
+});
+
+describe("schulden in komt eraan en vrij te besteden", () => {
+  const OKT = { year: 2026, month: 10 };
+  const NU = new Date(2026, 9, 22); // 22 October: 10 days left
+  const schuld = (o: Partial<BudgetDebt>): BudgetDebt => ({
+    id: "s",
+    household_id: "hh",
+    name: "Schuld",
+    soort: "regeling",
+    counterparty: null,
+    original_amount: 1000,
+    balance: 1000,
+    balance_date: "2026-09-30",
+    monthly_payment: 100,
+    day_of_month: 25,
+    interest_rate: 0,
+    scope: "shared",
+    owner_id: null,
+    archived_at: null,
+    created_at: "",
+    ...o,
+  });
+  const lasten = [last({ id: "huur", amount: 50, pot_id: "flex", day_of_month: 28 })];
+  const schulden = [
+    schuld({ id: "bel", name: "Belastingdienst", counterparty: "belastingdienst", day_of_month: 25 }),
+    schuld({ id: "cjib", name: "CJIB", counterparty: "cjib", monthly_payment: 40, day_of_month: 10 }),
+    schuld({ id: "tel", name: "Telefoon", counterparty: "odido", monthly_payment: 45, day_of_month: 15 }),
+    // Same party as the rent: the rent already counts it.
+    schuld({ id: "dubbel", name: "Huurachterstand", counterparty: "vesteda", monthly_payment: 150, day_of_month: 28 }),
+    schuld({ id: "weg", name: "Weg", counterparty: "weg bv", balance: 0, monthly_payment: 20, day_of_month: 26 }),
+  ];
+  const bank = [
+    { id: "t1", booked_on: "2026-10-15", amount: -45, counterparty: "Odido Netherlands" },
+    { id: "t2", booked_on: "2026-10-12", amount: -15, counterparty: "CJIB" },
+  ];
+  const standen = schuldStanden(schulden, bank, [], NU);
+  const aankomend = komtEraan(vasteLastenDezeMaand(lasten, [], OKT), standen);
+
+  it("lists unpaid instalments next to fixed costs, soonest first, without double counting", () => {
+    expect(aankomend.map((a) => [a.soort, a.id, a.bedrag, a.teLaat])).toEqual([
+      ["schuld", "cjib", 25, false], // part paid: the rest still counts
+      ["schuld", "bel", 100, false],
+      ["vast", "huur", 50, false],
+    ]);
+  });
+
+  it("takes outstanding instalments off the free room", () => {
+    const r = veiligeRuimte([pot({ id: "flex", monthly_limit: 400 })], { flex: 100 }, aankomend, OKT, NU);
+    expect(r.lasten).toBe(50);
+    expect(r.aflossingen).toBe(125);
+    expect(r.gereserveerd).toBe(175);
+    expect(r.vrij).toBe(125);
+    expect(gereserveerdVoor(r)).toBe("vaste lasten en aflossingen");
+  });
+
+  it("leaves an instalment out when its payments go to a fixed pot", () => {
+    const viaVast = komtEraan(
+      [],
+      schuldStanden(
+        [schuld({ id: "bel", counterparty: "belastingdienst" })],
+        [{ id: "t", booked_on: "2026-09-25", amount: -100, counterparty: "Belastingdienst", pot_id: "vast" }],
+        [],
+        NU,
+      ),
+    );
+    expect(viaVast).toHaveLength(1);
+    const r = veiligeRuimte(
+      [pot({ id: "flex", monthly_limit: 400 }), pot({ id: "vast", kind: "vast", monthly_limit: 500 })],
+      {},
+      viaVast,
+      OKT,
+      NU,
+    );
+    expect(r.gereserveerd).toBe(0);
+    expect(r.vrij).toBe(400);
+    expect(gereserveerdVoor({ lasten: 0, aflossingen: 10 })).toBe("aflossingen");
   });
 });

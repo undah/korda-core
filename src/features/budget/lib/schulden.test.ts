@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aflosPlan, betalingenPerSchuld, schuldStanden, totalen, type SchuldTx } from "./schulden";
+import { aflosPlan, alsVasteLast, betalingenPerSchuld, schuldStanden, totalen, type SchuldTx } from "./schulden";
 import type { BudgetDebt, BudgetDebtPayment } from "../types";
 
 const NU = new Date(2026, 11, 5); // 5 december 2026
@@ -135,5 +135,29 @@ describe("aflosPlan", () => {
     expect(mnd(aflosPlan([metRente], 0, NU).eind)).toBe("2028-3");
     const [nooit] = schuldStanden([{ ...lening, interest_rate: 90 }], [], [], NU);
     expect(aflosPlan([nooit], 0, NU).eind).toBeNull();
+  });
+});
+
+describe("alsVasteLast", () => {
+  it("matches when either counterparty contains the other, whatever the case", () => {
+    expect(alsVasteLast({ counterparty: "odido" }, [{ counterparty: "Odido Netherlands" }])).toBe(true);
+    expect(alsVasteLast({ counterparty: "belastingdienst toeslagen" }, [{ counterparty: "belastingdienst" }])).toBe(true);
+    expect(alsVasteLast({ counterparty: "odido" }, [{ counterparty: "vesteda" }, { counterparty: null }])).toBe(false);
+    expect(alsVasteLast({ counterparty: null }, [{ counterparty: "odido" }])).toBe(false);
+  });
+});
+
+describe("pot van een schuld", () => {
+  it("is the pot its latest booked bank payment went to", () => {
+    const [stand] = schuldStanden(
+      [belasting],
+      [
+        { ...tx("2026-11-01", -100, "Belastingdienst"), pot_id: "vast" },
+        { ...tx("2026-12-01", -100, "Belastingdienst"), pot_id: null },
+      ],
+      [],
+      NU,
+    );
+    expect(stand.potId).toBe("vast");
   });
 });

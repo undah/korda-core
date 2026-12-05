@@ -22,10 +22,27 @@ export const SOORTEN: Array<{ id: SchuldSoort; titel: string }> = [
 ];
 export const soortTitel = (s: SchuldSoort) => SOORTEN.find((x) => x.id === s)?.titel ?? "Schuld";
 
-/** The few fields of a transaction the debt sums need. */
-export type SchuldTx = { id: string; booked_on: string; amount: number; counterparty: string | null };
+/** The few fields of a transaction the debt sums need (pot_id: where it was booked, when known). */
+export type SchuldTx = { id: string; booked_on: string; amount: number; counterparty: string | null; pot_id?: string | null };
 
-export type Betaling = { datum: string; bedrag: number; bron: "bank" | "hand"; id: string };
+export type Betaling = { datum: string; bedrag: number; bron: "bank" | "hand"; id: string; potId?: string | null };
+
+/**
+ * A debt paid to the same party as a fixed cost (either name containing the
+ * other) is already counted as that fixed cost: sums that add both leave the
+ * debt out.
+ */
+export function alsVasteLast(
+  schuld: { counterparty: string | null },
+  lasten: ReadonlyArray<{ counterparty: string | null }>,
+): boolean {
+  const d = norm(schuld.counterparty);
+  if (!d) return false;
+  return lasten.some((l) => {
+    const c = norm(l.counterparty);
+    return !!c && (c.includes(d) || d.includes(c));
+  });
+}
 
 /**
  * Every payment per debt: outgoing transactions to the debt's counterparty, plus
@@ -48,7 +65,7 @@ export function betalingenPerSchuld(
     const beste = kandidaten.reduce((a, b) =>
       Math.abs(-t.amount - b.monthly_payment) < Math.abs(-t.amount - a.monthly_payment) ? b : a,
     );
-    uit[beste.id].push({ datum: t.booked_on, bedrag: rond(-t.amount), bron: "bank", id: t.id });
+    uit[beste.id].push({ datum: t.booked_on, bedrag: rond(-t.amount), bron: "bank", id: t.id, potId: t.pot_id ?? null });
   }
   for (const h of handmatig) {
     const lijst = uit[h.debt_id];
@@ -78,6 +95,8 @@ export type SchuldStand = {
   /** Days late, or days until it's due. */
   dagen: number;
   betalingen: Betaling[];
+  /** The pot its bank payments were last booked against, if any. */
+  potId: string | null;
 };
 
 const BINNENKORT = 7;
@@ -112,6 +131,7 @@ export function schuldStand(schuld: BudgetDebt, betalingen: Betaling[], nu = new
     status,
     dagen: Math.abs(vervaldag - vandaag),
     betalingen,
+    potId: [...betalingen].reverse().find((b) => b.bron === "bank" && b.potId)?.potId ?? null,
   };
 }
 

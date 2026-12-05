@@ -7,7 +7,13 @@ import type { BudgetOutletContext } from "@/features/budget/components/BudgetLay
 import { PotTegel, potSignaal } from "@/features/budget/components/PotMeter";
 import { Avatars, Kaart, Knop, MaandKiezer, Pagina, Sectie } from "@/features/budget/components/ui";
 import { usePotjes, useUitgavenPerPotje } from "@/features/budget/hooks/useBudget";
-import { useMeldingVoorkeuren, useRekeningen, useTransacties, useVasteLasten } from "@/features/budget/hooks/useBudgetData";
+import {
+  useMeldingVoorkeuren,
+  useRekeningen,
+  useSchuldOverzicht,
+  useTransacties,
+  useVasteLasten,
+} from "@/features/budget/hooks/useBudgetData";
 import {
   DubbelKaart,
   KomtEraanKaart,
@@ -17,7 +23,13 @@ import {
   VerrekenKaart,
   WeekKaart,
 } from "@/features/budget/components/OverzichtKaarten";
-import { komtEraan, vasteLastenDezeMaand, veiligeRuimte, weekoverzicht } from "@/features/budget/lib/inzicht";
+import {
+  gereserveerdVoor,
+  komtEraan,
+  vasteLastenDezeMaand,
+  veiligeRuimte,
+  weekoverzicht,
+} from "@/features/budget/lib/inzicht";
 import { meldEenmalig, weekSleutel } from "@/features/budget/lib/meldingen";
 import {
   huidigeMaand,
@@ -51,9 +63,10 @@ export default function BudgetOverzicht() {
   const { data: maandTx = [] } = useTransacties(hhId, maand);
   const { data: recenteTx = [] } = useTransacties(hhId, huidigeMaand(), 2);
   const { data: uit = [] } = useMeldingVoorkeuren();
+  const { standen: schulden } = useSchuldOverzicht(hhId);
   const aankomend = useMemo(
-    () => (ditIsNu ? komtEraan(vasteLastenDezeMaand(lasten, maandTx, maand)) : []),
-    [ditIsNu, lasten, maandTx, maand],
+    () => (ditIsNu ? komtEraan(vasteLastenDezeMaand(lasten, maandTx, maand), schulden) : []),
+    [ditIsNu, lasten, maandTx, maand, schulden],
   );
   const ruimte = useMemo(
     () => veiligeRuimte(potjes, uitgaven, aankomend, maand),
@@ -256,7 +269,7 @@ function HeldKaart({
         </p>
         {perDag !== null && gereserveerd > 0 && (
           <p className="mt-1 text-xs text-white/60">
-            {euroRond(gereserveerd)} is al gereserveerd voor vaste lasten die nog komen
+            {euroRond(gereserveerd)} is al gereserveerd voor {gereserveerdVoor(ruimte)} die nog komen
           </p>
         )}
 
