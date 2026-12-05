@@ -66,6 +66,7 @@ const BudgetLogin = lazy(() => import("./pages/BudgetLogin"));
 const BudgetLayout = lazy(() => import("./features/budget/components/BudgetLayout"));
 const BudgetOverzicht = lazy(() => import("./pages/budget/BudgetOverzicht"));
 const BudgetOverzichtPC = lazy(() => import("./pages/budget/pc/BudgetOverzichtPC"));
+const BudgetAnalysePC = lazy(() => import("./pages/budget/pc/BudgetAnalysePC"));
 const BudgetPotjes = lazy(() => import("./pages/budget/BudgetPotjes"));
 const BudgetMeer = lazy(() => import("./pages/budget/BudgetMeer"));
 const BudgetPotDetail = lazy(() => import("./pages/budget/BudgetPotDetail"));
@@ -190,6 +191,7 @@ function AnimatedRoutes() {
               <Route path="/budget/week"        element={<BudgetWeek />} />
               <Route path="/budget/indelen"     element={<BudgetSnelIndelen />} />
               <Route path="/budget/ai"          element={<BudgetKordaAI />} />
+              <Route path="/budget/analyse"     element={<PerScherm telefoon={<Navigate to="/budget/overzicht" replace />} pc={<BudgetAnalysePC />} />} />
               <Route path="/budget/meldingen"   element={<BudgetMeldingen />} />
               <Route path="/budget/ai-gebruik"  element={<BudgetAIGebruik />} />
               <Route path="/budget/bank/terug"  element={<BudgetBankTerug />} />
